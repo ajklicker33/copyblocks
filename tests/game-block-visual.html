@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>Step 37 game block review</title>
+<style>body{font:16px Arial;background:#ddd;margin:24px}main{display:flex;gap:24px;align-items:start}iframe{height:1900px;border:1px solid #999}h1{font-size:24px}</style>
+<h1>Connect Four + multiple tags + Priority</h1><p>Two tags selected together; Priority sorts matching notes. The game stays in the first grid slot.</p><main></main>
+<script>
+if(new URLSearchParams(location.search).get('isolatedReview')!=='1')throw Error('Use isolated runner -CaptureGameBlockReview');
+localStorage.removeItem('copyblocks.connectFour.v1');localStorage.setItem('copyblocks.connectFour.visible','false');
+localStorage.setItem('textBlocks',JSON.stringify([
+{title:'Later: project ideas',text:'This note matches both selected tags. Priority places it after P0.',tags:['work','ideas','P2'],color:'#E2ECDD'},
+{title:'Unrelated note',text:'Hidden by the combined tag filter.',tags:['personal'],color:'#FFFFFF'},
+{title:'First: project plan',text:'This note matches work AND ideas, and has the highest priority.',tags:['work','ideas','P0'],color:'#E4EAF4'},
+{title:'Work only',text:'This note does not match both tags.',tags:['work'],color:'#FFFFFF'}
+]));
+localStorage.setItem('preferredColumns','2');localStorage.setItem('surfaceColor','#FFFFFF');localStorage.setItem('preferredColor','#F0F0F0');localStorage.setItem('actionIconMode','false');
+for(const width of [680,320]){
+const frame=document.createElement('iframe');frame.style.width=width+'px';frame.title=width+'px game grid';frame.src='../index.html';
+frame.onload=()=>{const d=frame.contentDocument;for(const tag of ['work','ideas'])d.querySelector('#tag-filter [data-tag-filter="tag:'+tag+'"]').click();d.querySelector('#priority-toggle').click();if(d.querySelector('#connect-four').hidden)d.querySelector('#connect-four-toggle').click();};document.querySelector('main').append(frame);
+}
+</script>

@@ -20,7 +20,7 @@ async function testWorkspace() {
         frame.style.width = width + 'px'; await new Promise(r => setTimeout(r, 60));
         click('#connect-four-toggle'); await new Promise(r => setTimeout(r, 80));
         const blocks = q('.blocks-section').getBoundingClientRect(), game = q('#connect-four').getBoundingClientRect();
-        check(game.bottom <= blocks.top && !!(q('#connect-four').compareDocumentPosition(q('.blocks-section')) & w.Node.DOCUMENT_POSITION_FOLLOWING), `workspace: game appears before and above blocks at ${width}px`);
+        check(q('#text-blocks').firstElementChild === q('#connect-four') && game.top >= blocks.top && game.width <= blocks.width, `workspace: game occupies first grid slot at ${width}px`);
         check(d.documentElement.scrollWidth <= w.innerWidth, `workspace: open game fits ${width}px`);
         click('#game-collapse');
     }

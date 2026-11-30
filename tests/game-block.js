@@ -1,0 +1,68 @@
+'use strict';
+async function testGameBlock() {
+    const q=s=>d.querySelector(s), tap=s=>q(s).click();
+    const tag=name=>{ const el=[...d.querySelectorAll('#tag-filter [data-tag-filter]')].find(el=>el.dataset.tagFilter==='tag:'+name); if(el.closest('details')) q('#more-tags').open=true; el.click(); };
+    const titles=()=>[...d.querySelectorAll('.text-block > .block-title')].map(el=>el.textContent).join();
+    const key=async value=>{window.testKey=value;await until(()=>window.testKey===null,'game block keyboard');};
+    const fixture=[{title:'Both P2',text:'Both',tags:['alpha','beta','P2'],color:'#EEEEEE'},{title:'Alpha P1',text:'Alpha',tags:['alpha','P1'],color:'#EEEEEE'},{title:'Both P0',text:'Both first',tags:['alpha','beta','P0'],color:'#EEEEEE'},{title:'Only gamma',text:'Other',tags:['gamma'],color:'#EEEEEE'}];
+    await importJSON(JSON.stringify(fixture));
+    const game=q('#connect-four'), board=q('#game-board'), toggle=q('#connect-four-toggle');
+    check(q('#priority-toggle').nextElementSibling===toggle && !q('.utilities-menu').contains(toggle),'game block: toggle sits immediately next to Priority');
+    check(game.hidden && q('#text-blocks').firstElementChild===game,'game block: hidden card retained without a visible slot');
+    toggle.focus(); await key('Enter');
+    check(!game.hidden && toggle.getAttribute('aria-pressed')==='true' && toggle.getAttribute('aria-expanded')==='true','game block: native keyboard toggle synchronizes visibility and state');
+    tap('#action-style-button');
+    check(toggle.querySelectorAll('svg circle').length===12 && toggle.getAttribute('aria-label')==='Connect Four' && toggle.title==='Connect Four','game block: icon mode shows labeled game-board icon');
+    check(!game.hidden && toggle.getAttribute('aria-pressed')==='true' && toggle.getAttribute('aria-expanded')==='true','game block: icon change preserves active state');
+    toggle.focus(); await key('Space');
+    check(game.hidden && toggle.getAttribute('aria-pressed')==='false' && d.activeElement===toggle,'game block: icon toggle supports native Space and retains focus');
+    await key('Enter'); tap('#action-style-button');
+    check(toggle.textContent==='Connect Four' && !toggle.querySelector('svg') && !game.hidden,'game block: words mode restores label without changing visibility');
+    tag('alpha'); tag('beta'); tap('#priority-toggle');
+    check(titles()==='Both P0,Both P2' && !game.hidden,'game block: two tags AND Priority and visible game coexist');
+    check(q('#block-count').textContent.startsWith('2 of 4'),'game block: note counts exclude game');
+    q('#more-tags').open=false;
+    check(d.querySelectorAll('.tag-filter-row [aria-pressed="true"][data-tag-filter]').length===2,'game block: selected tags remain visible when overflow closes');
+    tap('#connect-four-toggle');
+    check(titles()==='Both P0,Both P2' && q('#priority-toggle').getAttribute('aria-pressed')==='true','game block: hiding game preserves filters and Priority');
+    tap('#connect-four-toggle'); tag('gamma');
+    check(!d.querySelector('.text-block') && !q('#empty-state').hidden && !game.hidden,'game block: zero-match tag combination keeps game and clear empty state');
+    tag('gamma'); tag('beta');
+    check(titles()==='Both P0,Alpha P1,Both P2','game block: removing one chip retains the other and Priority');
+    tap('#all-tags');
+    check(d.querySelectorAll('.text-block').length===4 && !game.hidden && q('#priority-toggle').getAttribute('aria-pressed')==='true','game block: All clears only tags');
+    tap('#priority-toggle');
+    tap('[data-index="0"] [data-label="Edit"]'); q('#new-text').value='Unsaved game draft'; q('#new-text').focus();q('#new-text').setSelectionRange(3,7);
+    tap('#connect-four-toggle'); tap('#connect-four-toggle');
+    check(q('#new-text').value==='Unsaved game draft' && d.activeElement===q('#new-text') && q('#new-text').selectionStart===3,'game block: visibility leaves draft focus and caret intact');
+    tag('alpha');tag('beta');
+    check(q('#connect-four')===game && q('#game-board')===board && q('#new-text').value==='Unsaved game draft','game block: filter rebuild retains game DOM and note draft');
+    tap('#cancel-edit'); tap('#all-tags');
+    tap('#game-new'); q('#game-board button').click(); tap('#game-collapse');
+    check(d.activeElement===toggle,'game block: collapse returns focus to toggle');
+    const gameKey='copyblocks.connectFour.v1', paused=w.localStorage.getItem(gameKey);
+    tag('alpha'); await new Promise(r=>setTimeout(r,100));
+    check(w.localStorage.getItem(gameKey)===paused && JSON.parse(paused).moves.length===1,'game block: collapse cancels CPU without losing moves during filtering');
+    tap('#connect-four-toggle');
+    await until(()=>JSON.parse(w.localStorage.getItem(gameKey)).moves.length===2,'game grid CPU resumes');
+    check(q('#connect-four')===game,'game block: same game resumes after hidden filter changes');
+    const savedGame=w.localStorage.getItem(gameKey); await reload();
+    check(!q('#connect-four').hidden && w.localStorage.getItem(gameKey)===savedGame,'game block: reload retains visible preference and round');
+    click('#clear-button');
+    check(stored().length===0 && !q('#connect-four').hidden && w.localStorage.getItem(gameKey)===savedGame,'game block: Clear All affects only notes');
+    await importJSON(JSON.stringify(fixture));
+    check(w.localStorage.getItem(gameKey)===savedGame && !q('#connect-four').hidden,'game block: note import preserves game and visibility');
+    for(const width of [1200,768,320]) {
+        frame.style.width=width+'px';await new Promise(r=>setTimeout(r,70));
+        const gameBox=q('#connect-four').getBoundingClientRect(), noteBox=q('.text-block').getBoundingClientRect();
+        check(d.documentElement.scrollWidth<=w.innerWidth && Math.abs(gameBox.width-noteBox.width)<2,`game block: uses one normal column without overflow at ${width}px`);
+    }
+    frame.style.width='1200px';await new Promise(r=>setTimeout(r,70));
+    q('.text-block .drag-handle').focus();await key('Space');await key('ArrowDown');await key('Space');
+    check(stored()[0].title==='Alpha P1' && q('#text-blocks').firstElementChild===q('#connect-four'),'game block: keyboard reorder skips fixed game slot');
+    const setItem=w.Storage.prototype.setItem;w.Storage.prototype.setItem=()=>{throw Error('Full');};
+    try {tap('#connect-four-toggle');} finally {w.Storage.prototype.setItem=setItem;}
+    check(q('#connect-four').hidden && q('#game-storage').textContent.includes('visibility'),'game block: failed visibility persistence leaves working toggle and visible error');
+    tap('#connect-four-toggle');tap('#game-collapse');await reload();
+    check(q('#connect-four').hidden,'game block: collapsed preference survives reload');
+}

@@ -46,6 +46,7 @@ function filterBy(value) {
     const wanted = value ? 'tag:' + value.replace(/^#/, '').toLowerCase() : '';
     if (!wanted) { click('#all-tags'); return; }
     if (d.querySelector('#tag-filter').dataset.activeTag === wanted) return;
+    click('#all-tags'); // This helper requests one filter; combined selection has dedicated coverage.
     const target = [...d.querySelectorAll('[data-tag-filter]')].find(el => el.dataset.tagFilter === wanted);
     if (!target) throw new Error('Tag not found: ' + value);
     if (target.closest('details')) d.querySelector('#more-tags').open = true;
@@ -78,6 +79,8 @@ frame.onload = async () => {
         await testOpacity();
         await testWorkspace();
         await testEditSession();
+        await testTextColor();
+        await testGameBlock();
         click('#clear-button');
         check(!!d.querySelector('#density-slider') && !d.querySelector('#layout-button'), 'density slider replaces layout menu');
         setDensity(2); check(w.localStorage.getItem('preferredColumns') === '2', 'layout persists');
@@ -349,7 +352,7 @@ frame.onload = async () => {
         check(d.querySelector('#tag-filter').dataset.activeTag === '' && d.activeElement === chip('Work'), 'native Space clears filter and retains focus');
         check(chipCopies === 0, 'keyboard chip activation never copies body');
         chip('Work').click(); chip('日本語').click();
-        check(d.querySelector('#tag-filter').dataset.activeTag === 'tag:日本語' && d.querySelectorAll('.text-block').length === 1, 'different Unicode chip replaces active filter');
+        check(JSON.parse(d.querySelector('#tag-filter').dataset.activeTags).join() === 'tag:work,tag:日本語' && d.querySelectorAll('.text-block').length === 1, 'Unicode chip coexists with existing tag using AND matching');
         filterBy('#WORK');
         check(chip('Work').getAttribute('aria-pressed') === 'true' && chip('日本語').getAttribute('aria-pressed') === 'false', 'filter strip changes refresh chip states');
         filterBy(''); chip('https://example.com/').click();
@@ -688,7 +691,7 @@ frame.onload = async () => {
             await until(() => window.testPointer === null, 'native ' + type);
         };
         const handleFor = title => [...d.querySelectorAll('.text-block')].find(card => card.querySelector('.block-title').textContent === title).querySelector('.drag-handle');
-        const placeholderIndex = () => [...d.querySelector('#text-blocks').children].filter(el => !el.classList.contains('dragging')).indexOf(d.querySelector('.drop-placeholder'));
+        const placeholderIndex = () => [...d.querySelector('#text-blocks').children].filter(el => el.id !== 'connect-four' && !el.classList.contains('dragging')).indexOf(d.querySelector('.drop-placeholder'));
         const beginPointer = async (title, type = 'mousePressed') => {
             const handle = handleFor(title); handle.scrollIntoView({ block: 'center' });
             const r = rect(handle); await pointer(type, r.left + r.width / 2, r.top + r.height / 2);
@@ -1154,9 +1157,10 @@ frame.onload = async () => {
         check(!!d.querySelector('.qr-code') && d.querySelector('.code-format').value === 'qr', 'barcode error offers functional QR fallback');
         await importJSON(JSON.stringify([{ title: 'Ranked', text: '1234', tags: ['P1', 'same'] }, { title: 'Plain', text: '5678', tags: ['same'] }]));
         click('#priority-toggle');
-        check(d.querySelector('.priority-separator')?.textContent === 'Other notes' && [...d.querySelector('#text-blocks').children].map(el => el.classList.contains('priority-separator') ? 'separator' : el.querySelector('.block-title').textContent).join('|') === 'Ranked|separator|Plain', 'priority separator divides ranked and normal notes in rendered order');
+        check(d.querySelector('.priority-separator')?.textContent === 'Other notes' && [...d.querySelector('#text-blocks').children].filter(el => el.id !== 'connect-four').map(el => el.classList.contains('priority-separator') ? 'separator' : el.querySelector('.block-title').textContent).join('|') === 'Ranked|separator|Plain', 'priority separator divides ranked and normal notes in rendered order');
         filterBy('#p1'); check(!d.querySelector('.priority-separator'), 'separator disappears when only ranked notes match'); filterBy(''); click('#priority-toggle');
         check(!d.querySelector('.priority-separator'), 'custom arrangement has no priority separator');
+        frame.style.width = '1920px';
         await importJSON(JSON.stringify([{ text: 'Tags', tags: Array.from({ length: 20 }, (_, i) => 'tag' + i) }]));
         await new Promise(resolve => setTimeout(resolve, 50));
         const wideTags = d.querySelectorAll('#popular-tags button').length;
@@ -1206,8 +1210,7 @@ frame.onload = async () => {
         await until(() => JSON.parse(w.localStorage.getItem(gameKey)).moves.length === 2, 'CPU resumes after reopening');
         check(d.querySelector('#game-status').textContent === 'Your turn.', 'CPU makes one legal move then returns turn');
         const resumedGame = w.localStorage.getItem(gameKey); await reload();
-        check(w.localStorage.getItem(gameKey) === resumedGame && d.querySelector('#connect-four').hidden, 'reload preserves moves with game collapsed');
-        click('#connect-four-toggle');
+        check(w.localStorage.getItem(gameKey) === resumedGame && !d.querySelector('#connect-four').hidden, 'reload preserves moves and chosen game visibility');
         d.querySelector('#game-difficulty').value = 'hard'; d.querySelector('#game-difficulty').dispatchEvent(new w.Event('change'));
         check(d.querySelector('#game-moves').textContent.includes('new difficulty next game') && JSON.parse(w.localStorage.getItem(gameKey)).difficulty === 'medium', 'difficulty selection preserves current round');
         click('#game-new');
@@ -1216,16 +1219,16 @@ frame.onload = async () => {
         await new Promise(resolve => setTimeout(resolve, 550));
         check(JSON.parse(w.localStorage.getItem(gameKey)).moves.length === 0, 'restart discards stale CPU responses');
         const scores = { easy: { wins: 0, losses: 0, draws: 0 }, medium: { wins: 0, losses: 0, draws: 0 }, hard: { wins: 0, losses: 0, draws: 0 } };
-        w.localStorage.setItem(gameKey, JSON.stringify({ moves: [0, 1, 0, 1, 0, 2], difficulty: 'medium', scores })); await reload(); click('#connect-four-toggle');
+        w.localStorage.setItem(gameKey, JSON.stringify({ moves: [0, 1, 0, 1, 0, 2], difficulty: 'medium', scores })); await reload(); if (d.querySelector('#connect-four').hidden) click('#connect-four-toggle');
         d.querySelector('#game-board button').click();
         check(d.querySelector('#game-status').textContent === 'You win!' && d.querySelectorAll('.game-winning').length === 4 && [...d.querySelectorAll('#game-board button')].every(button => button.disabled), 'winning move highlights line and stops play');
         check(JSON.parse(w.localStorage.getItem(gameKey)).scores.medium.wins === 1, 'win score recorded under round difficulty');
-        await reload(); click('#connect-four-toggle');
+        await reload(); if (d.querySelector('#connect-four').hidden) click('#connect-four-toggle');
         check(JSON.parse(w.localStorage.getItem(gameKey)).scores.medium.wins === 1, 'restoring finished game does not count score twice');
         w.confirm = () => false; click('#game-reset-scores'); w.confirm = () => true;
         check(JSON.parse(w.localStorage.getItem(gameKey)).scores.medium.wins === 1, 'cancelled score reset preserves scores');
         click('#game-reset-scores'); check(JSON.parse(w.localStorage.getItem(gameKey)).scores.medium.wins === 0, 'explicit score reset clears totals');
-        w.localStorage.setItem(gameKey, JSON.stringify({ moves: [6, 0, 6, 1, 5, 2, 5], difficulty: 'hard', scores })); await reload(); click('#connect-four-toggle');
+        w.localStorage.setItem(gameKey, JSON.stringify({ moves: [6, 0, 6, 1, 5, 2, 5], difficulty: 'hard', scores })); await reload(); if (d.querySelector('#connect-four').hidden) click('#connect-four-toggle');
         await until(() => d.querySelector('#game-status').textContent === 'CPU wins.', 'CPU finishes winning round');
         check(JSON.parse(w.localStorage.getItem(gameKey)).scores.hard.losses === 1, 'CPU victory records a loss at the correct difficulty');
         click('#game-new');
