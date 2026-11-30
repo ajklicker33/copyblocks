@@ -170,13 +170,18 @@ window.ConnectFourEngine = createConnectFourEngine();
         });
         boardView.append(button);
     }
-    function visibility(open) {
+    function visibility(open, remember = true) {
         panel.hidden = !open; workspace.classList.toggle('game-visible', open); toggle.setAttribute('aria-expanded', String(open));
-        if (!open) { stopCPU(); toggle.focus({ preventScroll: true }); }
+        toggle.setAttribute('aria-pressed', String(open));
+        if (remember) {
+            try { localStorage.setItem('copyblocks.connectFour.visible', String(open)); }
+            catch { $('#game-storage').textContent = 'Game visibility could not be saved. This view still works.'; }
+        }
+        if (!open) { stopCPU(); if (panel.contains(document.activeElement)) toggle.focus({ preventScroll: true }); }
         draw(); if (open) cpu();
     }
     toggle.addEventListener('click', () => visibility(panel.hidden));
-    $('#game-collapse').addEventListener('click', () => visibility(false));
+    $('#game-collapse').addEventListener('click', () => { visibility(false); toggle.focus({ preventScroll: true }); });
     $('#game-new').addEventListener('click', () => { stopCPU(); state.moves = []; state.difficulty = difficulty.value; board = engine.replay([]); save(); draw(); });
     difficulty.addEventListener('change', () => { if (!state.moves.length) { state.difficulty = difficulty.value; save(); } draw(); });
     $('#game-reset-scores').addEventListener('click', () => { if (confirm('Reset all Connect Four scores?')) { state.scores = emptyScores(); save(); draw(); } });
@@ -184,5 +189,8 @@ window.ConnectFourEngine = createConnectFourEngine();
     function present() { $('#game-new').textContent = styleButton.getAttribute('aria-pressed') === 'true' ? '↻' : 'New game'; }
     new MutationObserver(present).observe(styleButton, { attributes: true, attributeFilter: ['aria-pressed'] });
     window.addEventListener('pagehide', stopCPU);
-    present(); draw();
+    present();
+    let visible = false;
+    try { visible = localStorage.getItem('copyblocks.connectFour.visible') === 'true'; } catch { /* Default hidden if preferences cannot be read. */ }
+    visibility(visible, false);
 })();

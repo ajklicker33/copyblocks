@@ -5,6 +5,8 @@ param(
     [switch]$CapturePatternReview,
     [switch]$CapturePaletteReview,
     [switch]$CaptureOpacityReview,
+    [switch]$CaptureTextColorReview,
+    [switch]$CaptureGameBlockReview,
     [ValidateSet('before', 'after', 'final')][string]$CaptureWorkspaceReview
 )
 $ErrorActionPreference = 'Stop'
@@ -127,13 +129,13 @@ try {
     $actual = [IO.File]::ReadAllText($download)
     if ($actual -cne $expected) { throw 'Downloaded JSON differs from the entire collection, including filtered-out blocks.' }
     Write-Output 'PASS actual downloaded JSON matches all blocks, including filtered-out blocks'
-    if ($CaptureFillReview -or $CapturePatternReview -or $CapturePaletteReview -or $CaptureOpacityReview) {
-        $reviewFile = if ($CaptureOpacityReview) { 'opacity-visual.html' } elseif ($CapturePaletteReview) { 'palette-visual.html' } elseif ($CapturePatternReview) { 'pattern-visual.html' } else { 'fill-visual.html' }
-        $artifactFile = if ($CaptureOpacityReview) { 'step35-opacity-review.png' } elseif ($CapturePaletteReview) { 'step34-palette-review.png' } elseif ($CapturePatternReview) { 'step33-pattern-review.png' } else { 'step32-fill-review.png' }
+    if ($CaptureFillReview -or $CapturePatternReview -or $CapturePaletteReview -or $CaptureOpacityReview -or $CaptureTextColorReview -or $CaptureGameBlockReview) {
+        $reviewFile = if ($CaptureGameBlockReview) { 'game-block-visual.html' } elseif ($CaptureTextColorReview) { 'text-color-visual.html' } elseif ($CaptureOpacityReview) { 'opacity-visual.html' } elseif ($CapturePaletteReview) { 'palette-visual.html' } elseif ($CapturePatternReview) { 'pattern-visual.html' } else { 'fill-visual.html' }
+        $artifactFile = if ($CaptureGameBlockReview) { 'step37-game-block-review.png' } elseif ($CaptureTextColorReview) { 'step36-text-color-review.png' } elseif ($CaptureOpacityReview) { 'step35-opacity-review.png' } elseif ($CapturePaletteReview) { 'step34-palette-review.png' } elseif ($CapturePatternReview) { 'step33-pattern-review.png' } else { 'step32-fill-review.png' }
         $reviewPath = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot $reviewFile)).Path
         $null = Invoke-PageCommand 'Emulation.setDeviceMetricsOverride' @{width=1400; height=1400; deviceScaleFactor=1; mobile=$false}
         $reviewUrl = ([uri]$reviewPath).AbsoluteUri
-        if ($CapturePaletteReview -or $CaptureOpacityReview) { $reviewUrl += '?isolatedReview=1' }
+        if ($CapturePaletteReview -or $CaptureOpacityReview -or $CaptureTextColorReview -or $CaptureGameBlockReview) { $reviewUrl += '?isolatedReview=1' }
         $null = Invoke-PageCommand 'Page.navigate' @{url=$reviewUrl}
         $null = Invoke-PageCommand 'Runtime.evaluate' @{expression='new Promise(resolve => setTimeout(resolve, 1000))'; awaitPromise=$true}
         $metrics = Invoke-PageCommand 'Page.getLayoutMetrics' @{}

@@ -3,12 +3,18 @@
 document.addEventListener('DOMContentLoaded', () => {
     const $ = selector => document.querySelector(selector);
     const list = $('#text-blocks');
+    const gameCard = $('#connect-four');
     const title = $('#block-title');
     const text = $('#new-text');
     const tagInput = $('#block-tags');
     const add = $('#add-button');
     const filter = $('#tag-filter');
     let activeFilter = '';
+    const activeFilters = new Set();
+    function toggleTag(value) {
+        if (activeFilters.has(value)) activeFilters.delete(value); else activeFilters.add(value);
+        activeFilter = [...activeFilters].join(',');
+    }
 
     let priorityView = false;
 
@@ -17,7 +23,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let editing = null;
     let editSnapshot = null;
     let transitionKind = 'leave';
-    const editKeys = ['title', 'text', 'tags', 'color', 'fill', 'colorOpacity'];
+    const editKeys = ['title', 'text', 'tags', 'color', 'fill', 'colorOpacity', 'textColor'];
     const editValues = block => Object.fromEntries(editKeys.filter(key => block[key] !== undefined).map(key => [key, structuredClone(block[key])]));
     const sessionChanged = () => editing && editSnapshot && JSON.stringify(editValues(editing)) !== JSON.stringify(editSnapshot);
     let creating = false;
@@ -34,6 +40,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let fillDraft = { style: 'solid', colors: [selectedColor, '#FFFFFF'] };
     let creatorFill = structuredClone(fillDraft);
     let noteColorControl;
+    let textColorControl;
     let storageBlocked = false;
     let dragging = null;
     let iconMode = false;
@@ -54,6 +61,21 @@ document.addEventListener('DOMContentLoaded', () => {
         const rgb = hex.slice(1).match(/../g).map(value => parseInt(value, 16) / 255)
             .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
         return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722 > .179 ? '#000000' : '#FFFFFF';
+    }
+    function blockForeground(block) {
+        if (block.textColor) return block.textColor;
+        const rgb = hex => hex.slice(1).match(/../g).map(channel => parseInt(channel, 16));
+        const surface = rgb(opaqueHex(getComputedStyle(document.documentElement).getPropertyValue('--surface-color').trim(), '#FFFFFF'));
+        const colors = block.fill?.colors || [block.color];
+        const samples = colors.map((color, i) => {
+            const alpha = block.fill ? block.fill.opacities?.[i] ?? 1 : block.colorOpacity ?? 1;
+            return rgb(color).map((channel, j) => channel * alpha + surface[j] * (1 - alpha));
+        });
+        // Equal-width gradient segments: end stops carry half the weight of interior stops.
+        const weights = colors.map((_, i) => colors.length === 1 ? 1 : i === 0 || i === colors.length - 1 ? .5 : 1);
+        const total = weights.reduce((a, b) => a + b, 0);
+        const average = surface.map((_, j) => Math.round(samples.reduce((sum, value, i) => sum + value[j] * weights[i], 0) / total));
+        return foregroundFor('#' + average.map(channel => channel.toString(16).padStart(2, '0')).join(''));
     }
     function colorControl(prefix, initial, onChange) {
         const picker = $(`#${prefix}-picker`), hex = $(`#${prefix}-hex`), error = $(`#${prefix}-error`);
@@ -98,6 +120,10 @@ document.addEventListener('DOMContentLoaded', () => {
             (b.tags !== undefined && (!Array.isArray(b.tags) || b.tags.some(tag => typeof tag !== 'string'))))) throw new Error('Invalid backup');
         return data.map(b => {
             const block = { title: b.title || 'Untitled', text: b.text, tags: normalizeTags(b.tags || []), color: opaqueHex(b.color, '#F8F8F8') };
+            if (b.textColor !== undefined) {
+                if (typeof b.textColor !== 'string' || !/^#[\da-f]{6}$/i.test(b.textColor)) throw new Error('Invalid text color');
+                block.textColor = b.textColor.toUpperCase();
+            }
             if (b.colorOpacity !== undefined) {
                 if (!BlockFills.validOpacity(b.colorOpacity)) throw new Error('Invalid color opacity');
                 if (b.colorOpacity !== 1) block.colorOpacity = b.colorOpacity;
@@ -148,12 +174,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     function loadBlockDraft() {
         fillDraft = editing.fill ? structuredClone(editing.fill) : { style: 'solid', colors: [editing.color, '#FFFFFF'], opacities: [editing.colorOpacity ?? 1, 1] };
+        if (editing.textColor) fillDraft.textColor = editing.textColor;
         title.value = editing.title; text.value = editing.text; tagInput.value = editing.tags.join(', '); chooseColor(editing.color);
         updateDetectedLinks();
     }
     function rawDraft() {
         const values = { title: title.value, text: text.value, tags: tagInput.value, color: $('#note-color-hex').value };
         const stopHex = [...editorPanel.querySelectorAll('[data-stop-hex], [data-opacity-number]')].map(field => field.value);
+        if (fillDraft.textColor) stopHex.push($('#text-color-hex').value);
         return JSON.stringify(creating ? { ...values, fill: fillDraft, stopHex } : component === 'color' ? { color: values.color, fill: fillDraft, stopHex } : { title: values.title, text: values.text, tags: values.tags });
     }
     function focusComponent() {
@@ -274,6 +302,7 @@ document.addEventListener('DOMContentLoaded', () => {
         b.addEventListener('click', event => { event.stopPropagation(); action(); }); return b;
     }
     const actionPaths = {
+        'Connect Four': 'M3 3h18v16H3z M5 19v3 M19 19v3',
         Priority: 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z',
         Copy: 'M8 8h12v12H8z M16 8V4H4v12h4',
         Duplicate: 'M4 3h10v4 M3 4v13h4 M8 8h13v13H8z M11 14h7 M14.5 11v7',
@@ -297,6 +326,13 @@ document.addEventListener('DOMContentLoaded', () => {
             svg.setAttribute('focusable', 'false');
             const path = document.createElementNS(svg.namespaceURI, 'path'); path.setAttribute('d', actionPaths[label]);
             svg.append(path); control.append(svg);
+            if (label === 'Connect Four') {
+                for (let row = 0; row < 3; row++) for (let col = 0; col < 4; col++) {
+                    const hole = document.createElementNS(svg.namespaceURI, 'circle');
+                    hole.setAttribute('cx', String(6 + col * 4)); hole.setAttribute('cy', String(7 + row * 4));
+                    hole.setAttribute('r', '1'); hole.setAttribute('stroke-width', '1'); svg.append(hole);
+                }
+            }
             if (label.endsWith('QR/Barcode')) {
                 svg.setAttribute('viewBox', '0 0 54 24'); svg.classList.add('combined-code-icon');
                 const bars = document.createElementNS(svg.namespaceURI, 'path');
@@ -312,6 +348,7 @@ document.addEventListener('DOMContentLoaded', () => {
         $('#action-style-button').setAttribute('aria-pressed', String(iconMode));
         list.querySelectorAll('button[data-label]').forEach(control => presentAction(control));
         updatePriorityControl();
+        presentAction($('#connect-four-toggle'), 'Connect Four');
     }
     function updatePriorityControl() {
         const control = $('#priority-toggle');
@@ -497,18 +534,20 @@ document.addEventListener('DOMContentLoaded', () => {
             counts.get(key).count++;
         }));
         const ordered = [...counts.values()].sort((a, b) => b.count - a.count || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-        if (activeFilter && !counts.has(activeFilter.slice(4))) activeFilter = '';
+        for (const value of activeFilters) if (!counts.has(value.slice(4))) activeFilters.delete(value);
+        activeFilter = [...activeFilters].join(',');
         filter.dataset.activeTag = activeFilter;
+        filter.dataset.activeTags = JSON.stringify([...activeFilters]);
         function tagButton(tag) {
             const value = 'tag:' + tag.key;
             const control = button('', () => {
                 control.focus({ preventScroll: true });
-                activeFilter = activeFilter === value ? '' : value;
+                toggleTag(value);
                 render();
             });
             control.className = 'filter-tag'; control.dataset.tagFilter = value;
             control.title = `${tag.label} (${tag.count})`;
-            control.setAttribute('aria-pressed', String(activeFilter === value));
+            control.setAttribute('aria-pressed', String(activeFilters.has(value)));
             control.setAttribute('aria-label', `${tag.label}, ${tag.count} ${tag.count === 1 ? 'note' : 'notes'}`);
             const label = document.createElement('span'); label.className = 'filter-tag-label'; label.textContent = tag.label;
             const count = document.createElement('span'); count.className = 'tag-count'; count.textContent = tag.count;
@@ -529,14 +568,12 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
         let visible = fitting(0);
-        const extra = counts.get(activeFilter.slice(4));
-        if (extra && !visible.some(candidate => candidate.tag === extra)) {
-            const activeWidth = candidates.find(candidate => candidate.tag === extra)?.width || 0;
-            visible = fitting(activeWidth + 6);
-        }
+        const selected = ordered.filter(tag => activeFilters.has('tag:' + tag.key));
+        const extraWidth = candidates.filter(candidate => selected.includes(candidate.tag) && !visible.includes(candidate)).reduce((sum, candidate) => sum + candidate.width + 6, 0);
+        if (extraWidth) visible = fitting(extraWidth);
         const top = visible.map(candidate => candidate.tag);
         candidates.forEach(candidate => { if (!visible.includes(candidate)) candidate.control.remove(); });
-        $('#active-tag').replaceChildren(...(extra && !top.includes(extra) ? [tagButton(extra)] : []));
+        $('#active-tag').replaceChildren(...selected.filter(tag => !top.includes(tag)).map(tagButton));
         $('#all-tags').setAttribute('aria-pressed', String(!activeFilter));
         $('#all-tags').textContent = `All (${blocks.length})`;
         const details = $('#more-tags');
@@ -699,12 +736,12 @@ document.addEventListener('DOMContentLoaded', () => {
         let restoredChip = null;
         const blockLinks = new Map(blocks.map(block => [block, linksIn(block.text)]));
         renderTagFilters();
-        const matchesFilter = block => !activeFilter || tags(block).includes(activeFilter.slice(4));
+        const matchesFilter = block => [...activeFilters].every(value => tags(block).includes(value.slice(4)));
         const matchingCount = blocks.filter(matchesFilter).length;
         const editingException = editing && !matchesFilter(editing);
         const displayBlocks = blocks.map((block, index) => ({ block, index }));
         if (priorityView) displayBlocks.sort((a, b) => priorityOf(a.block) - priorityOf(b.block) || a.index - b.index);
-        list.replaceChildren();
+        for (const child of [...list.children]) if (child !== gameCard) child.remove();
         if (creating) {
             const draftCard = document.createElement('article'); draftCard.className = 'new-block-card';
             draftCard.setAttribute('aria-label', 'New block draft'); draftCard.append(editorPanel); list.append(draftCard);
@@ -723,7 +760,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (block.codePin) openQR.add(block);
             const card = document.createElement('article'); card.className = 'text-block';
             card.style.backgroundColor = block.color; card.draggable = false;
-            card.style.color = foregroundFor(block.color);
+            card.style.color = blockForeground(block);
             BlockFills.apply(card, block.fill, block.color, block.colorOpacity);
             card.dataset.index = index;
             if (block === editing) {
@@ -785,12 +822,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     const value = 'tag:' + key;
                     const chip = button(tag, () => {
                         chip.focus({ preventScroll: true });
-                        activeFilter = activeFilter === value ? '' : value;
+                        toggleTag(value);
                         render();
                     });
                     chip.className = 'tag-chip'; chip.draggable = false;
                     chip.setAttribute('aria-label', `Filter by tag ${tag}`);
-                    chip.setAttribute('aria-pressed', String(activeFilter === value));
+                    chip.setAttribute('aria-pressed', String(activeFilters.has(value)));
                     chipTargets.set(chip, { block, key });
                     chip.addEventListener('dragstart', event => { event.preventDefault(); event.stopPropagation(); });
                     if (focusedChip?.block === block && focusedChip.key === key) restoredChip = chip;
@@ -823,8 +860,8 @@ document.addEventListener('DOMContentLoaded', () => {
             card.addEventListener('dragstart', event => event.preventDefault());
             list.append(card);
         });
-        $('#empty-state').hidden = list.children.length > 0;
-        $('#empty-state').textContent = activeFilter ? 'No notes match. Clear the tag filter.' : 'No blocks to show. Choose New block.';
+        $('#empty-state').hidden = !!list.querySelector('.text-block, .new-block-card');
+        $('#empty-state').textContent = activeFilter ? 'No notes match all selected tags. Remove a tag or choose All.' : 'No notes to show. Choose New block.';
         $('#block-count').textContent = `${matchingCount} of ${blocks.length} blocks${editingException ? ' match the filter (+1 editing block)' : ''}`;
         if (focusedChip) (restoredChip || $('#all-tags')).focus({ preventScroll: true });
         if (focusedField?.isConnected && !editorPanel.hidden) {
@@ -867,6 +904,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (editing) {
             if (!value.fill) delete editing.fill;
             if (value.colorOpacity === undefined) delete editing.colorOpacity;
+            if (value.textColor === undefined) delete editing.textColor;
             Object.assign(editing, value);
         } else blocks.push(value);
         if (editing && keepEditing) { loadBlockDraft(); draftBaseline = rawDraft(); render(); focusComponent(); }
@@ -880,9 +918,10 @@ document.addEventListener('DOMContentLoaded', () => {
     add.addEventListener('click', () => saveDraft());
     $('#cancel-edit').addEventListener('click', cancelEditing);
     text.addEventListener('input', updateDetectedLinks);
-    $('#all-tags').addEventListener('click', () => { activeFilter = ''; render(); });
+    $('#all-tags').addEventListener('click', () => { activeFilters.clear(); activeFilter = ''; render(); });
     compactFilters.addEventListener('change', render);
     function withFill(value) {
+        if (fillDraft.textColor) value.textColor = fillDraft.textColor; else delete value.textColor;
         const opacity = fillDraft.opacities?.[0] ?? 1;
         if (opacity !== 1) value.colorOpacity = opacity; else delete value.colorOpacity;
         if (fillDraft.style === 'solid') delete value.fill;
@@ -890,7 +929,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return value;
     }
     function validColorDraft() {
-        return noteColorControl.valid() && [...editorPanel.querySelectorAll('[data-stop-hex], [data-opacity-number]')].every(field => field.reportValidity());
+        return noteColorControl.valid() && (!fillDraft.textColor || textColorControl.valid()) && [...editorPanel.querySelectorAll('[data-stop-hex], [data-opacity-number]')].every(field => field.reportValidity());
     }
     function opacityControl(index) {
         const row = document.createElement('div'); row.className = 'opacity-row';
@@ -913,6 +952,9 @@ document.addEventListener('DOMContentLoaded', () => {
         row.append(label, slider, number, percent); return row;
     }
     function renderFillControls() {
+        $('#text-color-mode').value = fillDraft.textColor ? 'custom' : 'auto';
+        $('#text-color-custom').hidden = !fillDraft.textColor;
+        textColorControl?.set(fillDraft.textColor || blockForeground(withFill({ color: selectedColor })));
         $('#primary-color-row .opacity-row')?.remove();
         $('#primary-color-row').append(opacityControl(0));
         $('#note-fill-style').value = fillDraft.style;
@@ -985,13 +1027,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const value = withFill({ ...editing, color });
         if (!write('textBlocks', JSON.stringify(blocks.map(block => block === editing ? value : block)))) return;
         editing.color = color;
+        if (value.textColor) editing.textColor = value.textColor; else delete editing.textColor;
         if (value.colorOpacity !== undefined) editing.colorOpacity = value.colorOpacity; else delete editing.colorOpacity;
         if (value.fill) editing.fill = value.fill; else delete editing.fill;
         draftBaseline = rawDraft();
         // Keep the native picker and keyboard focus intact during continuous input.
         const card = list.querySelector('.is-editing');
         if (card) {
-            card.style.backgroundColor = color; card.style.color = foregroundFor(color);
+            card.style.backgroundColor = color; card.style.color = blockForeground(editing);
             BlockFills.apply(card, editing.fill, color, editing.colorOpacity);
             const label = card.querySelector('.note-color-value');
             label.textContent = color; label.setAttribute('aria-label', `Use note color ${color}`);
@@ -999,6 +1042,16 @@ document.addEventListener('DOMContentLoaded', () => {
         notify('Color saved.');
     }
     noteColorControl = colorControl('note-color', '#F8F8F8', savePickedColor);
+    textColorControl = colorControl('text-color', '#000000', color => { fillDraft.textColor = color; savePickedColor(selectedColor); });
+    $('#text-color-mode').addEventListener('change', () => {
+        const mode = $('#text-color-mode').value;
+        // Auto explicitly discards an incomplete custom HEX; other invalid fields still block switching.
+        if (mode === 'auto') textColorControl.set(fillDraft.textColor || '#000000');
+        if (!validColorDraft()) { $('#text-color-mode').value = fillDraft.textColor ? 'custom' : 'auto'; return; }
+        if (mode === 'auto') delete fillDraft.textColor;
+        else fillDraft.textColor = blockForeground(withFill({ color: selectedColor }));
+        renderFillControls(); savePickedColor(selectedColor);
+    });
     const backgroundColor = opaqueHex(read('preferredColor'), '#F0F0F0');
     const backgroundControl = colorControl('background-color', backgroundColor, color => {
         document.body.style.backgroundColor = color; write('preferredColor', color);
@@ -1007,6 +1060,10 @@ document.addEventListener('DOMContentLoaded', () => {
     function applySurfaceColor(color) {
         document.documentElement.style.setProperty('--surface-color', color);
         document.documentElement.style.setProperty('--surface-text', foregroundFor(color));
+        blocks.forEach((block, index) => {
+            const card = list.querySelector(`.text-block[data-index="${index}"]`);
+            if (card) card.style.color = blockForeground(block);
+        });
     }
     const surfaceColor = opaqueHex(read('surfaceColor'), '#FFFFFF');
     const surfaceControl = colorControl('surface-color', surfaceColor, color => { applySurfaceColor(color); write('surfaceColor', color); });

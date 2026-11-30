@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>Step 36 foreground review</title>
+<style>body{font:16px Arial;background:#ddd;margin:24px}main{display:flex;gap:24px;align-items:start}iframe{height:2100px;border:1px solid #999}h1{font-size:24px}</style>
+<h1>Text directly on fills · Auto and Custom</h1>
+<p>Actual app at desktop and 320px; opaque controls and codes retain their surfaces.</p><main></main>
+<script>
+if(new URLSearchParams(location.search).get('isolatedReview')!=='1')throw Error('Use isolated runner -CaptureTextColorReview');
+localStorage.setItem('textBlocks',JSON.stringify([
+{title:'Custom text on halftone',text:'No white boxes behind this text. https://example.com',tags:['review'],color:'#A6C9D9',textColor:'#20314A',fill:{style:'dots',direction:'diagonal-down',colors:['#A6C9D9','#F0D9B5'],opacities:[.6,1]}},
+{title:'Auto on dark gradient',text:'Auto chooses white on this dark palette.',tags:[],color:'#142538',fill:{style:'smooth',direction:'horizontal',colors:['#142538','#46334E']}},
+{title:'Custom text on dither',text:'A shared text color covers the title and body.',tags:[],color:'#BED7C8',textColor:'#24382D',fill:{style:'dithered',direction:'diagonal-up',colors:['#BED7C8','#EBDAB8']}},
+{title:'Auto on transparent Solid',text:'Auto accounts for the interface surface behind the block.',tags:[],color:'#222222',colorOpacity:.1}
+]));
+localStorage.setItem('surfaceColor','#F4F1EA');localStorage.setItem('preferredColor','#E6E6E6');localStorage.setItem('preferredColumns','1');localStorage.setItem('actionIconMode','false');
+for(const width of [680,320]){
+const frame=document.createElement('iframe');frame.style.width=width+'px';frame.title=width+'px foreground editor';frame.src='../index.html';
+frame.onload=()=>{const d=frame.contentDocument;d.querySelector('[data-label="Edit"]').click();d.querySelector('[data-component="color"]').click();};document.querySelector('main').append(frame);
+}
+</script>

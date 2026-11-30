@@ -53,7 +53,7 @@ async function testFills() {
     input('#note-color-picker', '#000000');
     check(stored()[0].color === '#000000' && stored()[0].fill.colors[0] === '#000000', 'fills: legacy solid fallback tracks first color');
     check(['title', 'text', 'tags'].every(key => JSON.stringify(stored()[0][key]) === JSON.stringify(original[key])), 'fills: appearance changes leave content unchanged');
-    check(w.getComputedStyle(q('.text-content')).backgroundColor === 'rgb(255, 255, 255)' && w.getComputedStyle(q('.text-content')).color === 'rgb(17, 17, 17)', 'fills: patterned cards keep text on a readable opaque surface');
+    check(w.getComputedStyle(q('.text-content')).backgroundColor === 'rgba(0, 0, 0, 0)' && w.getComputedStyle(q('.text-content')).color === w.getComputedStyle(q('.text-block')).color, 'fills: patterned cards show text directly on the fill with inherited foreground');
     frame.style.width = '320px'; await new Promise(resolve => setTimeout(resolve, 50));
     check(d.documentElement.scrollWidth <= w.innerWidth, 'fills: four-color controls fit 320px');
     tap('[aria-label="Remove color 3"]');

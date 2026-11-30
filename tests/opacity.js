@@ -59,7 +59,7 @@ async function testOpacity() {
         check(w.BlockFills.background({style:'smooth',direction,colors:['#FF0000','#0000FF'],opacities:[0,.5]}).includes('rgba(255, 0, 0, 0)'), `opacity: smooth ${direction} uses native alpha stops`);
     }
     tap('[data-label="Edit"]'); tap('[data-component="color"]');
-    check(w.getComputedStyle(q('.is-editing')).backgroundColor === 'rgba(0, 0, 0, 0)' && w.getComputedStyle(q('.is-editing .text-content')).backgroundColor === 'rgb(255, 255, 255)', 'opacity: transparent patterned base and opaque content surfaces');
+    check(w.getComputedStyle(q('.is-editing')).backgroundColor === 'rgba(0, 0, 0, 0)' && w.getComputedStyle(q('.is-editing .text-content')).backgroundColor === 'rgba(0, 0, 0, 0)' && w.getComputedStyle(q('.is-editing .text-content')).opacity === '1', 'opacity: transparent patterned base and unbacked fully opaque text');
     frame.style.width = '320px'; await new Promise(r => setTimeout(r, 50));
     check(d.documentElement.scrollWidth <= w.innerWidth && q('#color-opacity-0').getBoundingClientRect().width > 20, 'opacity: controls fit at 320px');
     q('#color-opacity-0').focus(); window.testKey = 'ArrowRight'; await until(() => window.testKey === null, 'opacity keyboard');
