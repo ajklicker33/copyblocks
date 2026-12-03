@@ -19,6 +19,7 @@
             </div>
         </details>
     </header>
+    <section id="pinned-section" aria-label="Pinned notes" hidden><div id="pinned-notes"></div></section>
     <div class="editor-workspace">
     <section id="note-editor" class="container note-editor" aria-label="Create or edit a note" hidden>
         <h3 id="editor-heading">New block</h3>
@@ -68,7 +69,6 @@
                         <input type="text" id="note-color-hex" class="hex-input" value="#F8F8F8" spellcheck="false" aria-label="Color 1 HEX" title="Color 1 HEX" aria-describedby="note-color-error">
                         <span id="note-color-error" class="color-error" aria-live="polite"></span>
                     </div>
-                    <button id="reverse-fill-colors" type="button" aria-label="Reverse colors" title="Reverse colors" hidden>⇅</button>
                     <div id="fill-colors"></div>
                     <button id="add-fill-color" type="button" hidden>Add color</button>
                     <div class="text-color-settings">
@@ -109,6 +109,7 @@
         </div>
         <button id="priority-toggle" type="button" aria-pressed="false">Priority</button>
 <button id="connect-four-toggle" aria-expanded="false" aria-pressed="false" aria-controls="connect-four">Connect Four</button>
+<button id="keep-awake-toggle" aria-expanded="false" aria-pressed="false" aria-controls="keep-awake">Keep awake</button>
         <div class="view-controls" role="group" aria-label="Block view controls">
         <div class="density-control">
                 <label for="density-slider">Columns</label>
@@ -156,23 +157,35 @@
         <p id="status" role="status" aria-live="polite"></p>
         <p id="copy-status" class="sr-only" role="status" aria-live="polite"></p>
         <p id="empty-state">No blocks to show. Choose New block.</p>
+        <div id="pinned-tooltip" role="tooltip" hidden></div>
+        <dialog id="pinned-preview" aria-labelledby="pinned-preview-title"><h2 id="pinned-preview-title"></h2><pre id="pinned-preview-text" tabindex="0"></pre><form method="dialog"><button>Close</button></form></dialog>
         <div id="text-blocks">
+        <!-- Utility blocks always remain in the normal grid. -->
     <aside id="connect-four" class="container" aria-labelledby="connect-four-heading" hidden>
         <div class="game-heading"><h2 id="connect-four-heading">Connect Four</h2><button id="game-collapse" aria-label="Collapse Connect Four" title="Collapse Connect Four">−</button></div>
         <div class="game-controls">
             <button id="game-new" title="New game" aria-label="New game">New game</button>
+            <button id="game-undo" title="Undo your last turn once per game" aria-label="Undo last turn, one use per game" disabled>Undo</button>
             <label for="game-difficulty">Difficulty</label>
             <select id="game-difficulty"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select>
         </div>
         <p id="game-status" role="status" aria-live="polite"></p>
         <div id="game-board" role="group" aria-label="Connect Four board. Choose a column to drop a piece."></div>
         <p class="game-help">You: × · CPU: ○ · Four in a row wins.</p>
+        <p class="game-touch-help">Tap a column to drop. Slide or hold to cancel.</p>
         <p id="game-moves"></p>
         <details class="game-record"><summary>Scores &amp; moves</summary><p id="game-scores"></p><p id="game-history"></p><button id="game-reset-scores">Reset scores</button></details>
         <p id="game-storage" role="status"></p>
     </aside>
+    <aside id="keep-awake" class="container" aria-labelledby="keep-awake-heading" hidden>
+        <div class="game-heading"><h2 id="keep-awake-heading">Keep awake</h2><button id="wake-collapse" aria-label="Hide Keep awake" title="Hide Keep awake">−</button></div>
+        <button id="wake-start" aria-pressed="false">Start</button>
+        <p id="wake-status" role="status" aria-live="polite">Inactive. Press Start to keep this screen awake.</p>
+        <video id="wake-video" src="assets/keep-awake.webm" muted loop playsinline preload="none" aria-hidden="true" hidden></video>
+        <p class="game-help">Hiding this block or leaving this tab stops activity. Video fallback may not prevent sleep.</p>
+    </aside>
 </div>
-        <p id="reorder-help" class="sr-only">Reorder: press Space or Enter to pick up, arrow keys to move, Space or Enter to drop, Escape to cancel.</p>
+        <p id="reorder-help" class="sr-only">Drag from a note surface to move it; hold Shift to select text. On touch, hold briefly then drag; swipe to scroll. Keyboard: press Space or Enter to pick up, arrow keys to move, Alt+Up for pinned notes or Alt+Down for normal blocks, Space or Enter to drop, Escape to cancel.</p>
         <p id="reorder-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
     </section>
 
@@ -207,6 +220,7 @@
     <script src="block-fills.js"></script>
     <script src="blockscript.js"></script>
     <script src="connect-four.js"></script>
+    <script src="keep-awake.js"></script>
 
 </body>
 

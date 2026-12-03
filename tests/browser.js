@@ -11,7 +11,7 @@ function check(condition, label) {
 function attach() { w = frame.contentWindow; d = w.document; w.confirm = () => true; }
 const activate = control => { for (let parent = control.parentElement; parent; parent = parent.parentElement) if (parent.matches('details')) parent.open = true; control.click(); };
 const click = selector => activate(d.querySelector(selector));
-const action = label => activate([...d.querySelectorAll('.block-actions button')].find(b => b.dataset.label === label));
+const action = label => { const control = [...d.querySelectorAll('.block-actions button')].find(b => b.dataset.label === label); activate(control); if (label === 'Delete') activate(control); };
 const editComponent = name => d.querySelector(`[data-component="${name === 'color' ? 'color' : 'text'}"]`).click();
 function discardAndReopen() {
     const index = d.querySelector('.is-editing').dataset.index;
@@ -21,7 +21,7 @@ function discardAndReopen() {
 const status = () => d.querySelector('#status').textContent;
 const stored = () => JSON.parse(w.localStorage.getItem('textBlocks'));
 const setDensity = value => { const slider = d.querySelector('#density-slider'); slider.value = value; slider.dispatchEvent(new w.Event('input')); };
-const keyHandle = (key, handle = d.querySelector('.drag-handle')) => handle.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+const keyHandle = (key, handle = d.querySelector('.reorder-control')) => handle.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 const add = (title, text, tags = '') => {
     if (d.querySelector('#note-editor').hidden) click('#new-block');
     d.querySelector('#block-title').value = title;
@@ -81,6 +81,13 @@ frame.onload = async () => {
         await testEditSession();
         await testTextColor();
         await testGameBlock();
+        await testInlineDelete();
+        await testGameTouch();
+        await testKeepAwake();
+        await testPinnedNotes();
+        await testGameUndo();
+        await testMiddleLink();
+        await testSurfaceDrag();
         click('#clear-button');
         check(!!d.querySelector('#density-slider') && !d.querySelector('#layout-button'), 'density slider replaces layout menu');
         setDensity(2); check(w.localStorage.getItem('preferredColumns') === '2', 'layout persists');
@@ -450,7 +457,8 @@ frame.onload = async () => {
         await importJSON(JSON.stringify(editFixtures));
         const cardAction = (name, label) => {
             const card = [...d.querySelectorAll('.text-block')].find(el => el.querySelector('.block-title').textContent === name);
-            [...card.querySelectorAll('.block-actions button')].find(el => el.dataset.label === label).click();
+            const control = [...card.querySelectorAll('.block-actions button')].find(el => el.dataset.label === label);
+            control.click(); if (label === 'Delete') control.click();
         };
         const displayOrder = () => [...d.querySelectorAll('.block-title')].map(el => el.textContent).join(',');
         const savedOrder = () => stored().map(block => block.title).join(',');
@@ -464,7 +472,7 @@ frame.onload = async () => {
         check(d.activeElement === d.querySelector('#new-text'), 'starting edit focuses text entry');
         check(w.scrollY === scrollBeforeEdit, 'edit focus does not scroll the page');
         check(decodeQR()?.data === editFixtures[1].text, 'edit promotion preserves visible QR payload');
-        check([...d.querySelectorAll('.text-block')].every(card => !card.draggable) && [...d.querySelectorAll('.drag-handle')].every(el => el.disabled), 'all reordering is disabled during editing');
+        check([...d.querySelectorAll('.text-block')].every(card => !card.draggable) && [...d.querySelectorAll('.reorder-control')].every(el => el.disabled), 'all reordering is disabled during editing');
         const editDrag = new w.DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new w.DataTransfer() });
         d.querySelector('.is-editing').dispatchEvent(editDrag);
         check(editDrag.defaultPrevented && !d.querySelector('.dragging'), 'drag cannot reorder promoted editing card');
@@ -532,7 +540,7 @@ frame.onload = async () => {
             { title: 'Three', text: 'three', tags: ['alpha', 'Beta'] },
             { title: 'Four', text: 'four', tags: ['alpha'] }
         ];
-        frame.style.width = '1200px';
+        frame.style.width = '1400px'; // Leave room for the additional utility toggle when testing tag ranking.
         await importJSON(JSON.stringify(manyTags));
         await until(() => d.querySelectorAll('#popular-tags button').length > 3, 'wide-screen suggestions');
         const suggestionKeys = () => [...d.querySelectorAll('#popular-tags [data-tag-filter]')].map(el => el.dataset.tagFilter);
@@ -625,7 +633,7 @@ frame.onload = async () => {
             check(topButtons.map(button => button.textContent).join() === 'Copy,Edit,Delete' && card.firstElementChild.classList.contains('block-top-actions'), 'copy edit delete occupy the first visual and DOM row');
             check(Math.max(...topButtons.map(button => rect(button).width)) - Math.min(...topButtons.map(button => rect(button).width)) < 2, 'top action widths are evenly distributed');
             check(rect(card.querySelector('.block-title')).top >= rect(card.querySelector('.block-top-actions')).bottom, 'top controls do not overlap title');
-            check(card.lastElementChild.classList.contains('block-footer') && !!card.querySelector('.drag-handle') && !card.querySelector('.block-move-actions'), 'footer provides one drag handle instead of movement buttons');
+            check(card.lastElementChild.classList.contains('block-footer') && !!card.querySelector('.reorder-control') && !card.querySelector('.block-move-actions'), 'footer retains keyboard reorder access without movement buttons');
         }
         check(Math.abs(rect(layoutCards[0].querySelector('.block-footer')).bottom - rect(layoutCards[1].querySelector('.block-footer')).bottom) < 2, 'unequal-height content keeps neighboring footers aligned');
         cardAction('Short', 'Show QR/Barcode');
@@ -690,10 +698,10 @@ frame.onload = async () => {
             window.testPointer = { type, x: frameRect.left + frame.clientLeft + x, y: frameRect.top + frame.clientTop + y };
             await until(() => window.testPointer === null, 'native ' + type);
         };
-        const handleFor = title => [...d.querySelectorAll('.text-block')].find(card => card.querySelector('.block-title').textContent === title).querySelector('.drag-handle');
-        const placeholderIndex = () => [...d.querySelector('#text-blocks').children].filter(el => el.id !== 'connect-four' && !el.classList.contains('dragging')).indexOf(d.querySelector('.drop-placeholder'));
+        const handleFor = title => [...d.querySelectorAll('.text-block')].find(card => card.querySelector('.block-title').textContent === title).querySelector('.reorder-control');
+        const placeholderIndex = () => [...d.querySelector('#text-blocks').children].filter(el => el.id !== 'connect-four' && el.id !== 'keep-awake' && !el.classList.contains('dragging')).indexOf(d.querySelector('.drop-placeholder'));
         const beginPointer = async (title, type = 'mousePressed') => {
-            const handle = handleFor(title); handle.scrollIntoView({ block: 'center' });
+            const handle = handleFor(title); handle.focus({preventScroll:true}); handle.scrollIntoView({ block: 'center' });
             const r = rect(handle); await pointer(type, r.left + r.width / 2, r.top + r.height / 2);
         };
         let reorderCopies = 0;
@@ -734,7 +742,7 @@ frame.onload = async () => {
         check(touchTarget > 0 && stored()[touchTarget].title === 'Drag 0', 'native touch drop commits exactly the previewed insertion');
         check(reorderCopies === 0, 'pointer keyboard and touch reordering never copy notes');
         filterBy('#drag');
-        check([...d.querySelectorAll('.drag-handle')].every(handle => handle.disabled), 'tag filtering disables drag handles'); filterBy('');
+        check([...d.querySelectorAll('.reorder-control')].every(handle => handle.disabled), 'tag filtering disables drag handles'); filterBy('');
         handleFor('Drag 0').focus(); await pressChipKey('Space');
         await importJSON(JSON.stringify(fixtures));
         check(!d.querySelector('.drop-placeholder') && !d.querySelector('.dragging') && stored().length === 6, 'replacement import interrupts drag and removes transient state');
@@ -789,8 +797,8 @@ frame.onload = async () => {
         check(!d.querySelector('.editing-badge') && [...d.querySelectorAll('.block-top-actions button')].map(b => b.dataset.label).join(',') === 'Duplicate,Save,Cancel', 'edited top row substitutes Save Cancel without Editing badge');
         check(d.querySelector('#new-text').value === 'Unsaved icon draft' && d.querySelector('#tag-filter').dataset.activeTag === 'tag:icons' && decodeQR()?.data === 'Exact QR body', 'icons preserve draft filter and visible QR');
         check(w.localStorage.getItem('textBlocks') === beforeIcons && w.localStorage.getItem('actionIconMode') === 'true', 'icon preference is stored independently of note data');
-        check([...d.querySelectorAll('.block-actions button')].every(b => b.querySelector('svg[aria-hidden=true]') && b.getAttribute('aria-label') && b.title), 'all icon actions have names tooltips and decorative SVGs');
-        check(d.querySelector('.drag-handle').disabled && d.querySelector('.drag-handle').textContent.includes('Reorder'), 'icon mode retains labeled disabled reorder handle');
+        check([...d.querySelectorAll('.block-actions button')].every(b => b.querySelector('svg[aria-hidden=true]') && b.getAttribute('aria-label') && b.title), 'icon actions including Delete have names tooltips and decorative SVGs');
+        check(d.querySelector('.reorder-control').disabled && d.querySelector('.reorder-control').textContent.includes('Reorder'), 'icon mode retains labeled disabled keyboard reorder control');
         check(w.getComputedStyle(d.querySelector('[data-label=Cancel]')).color === 'rgb(176, 0, 32)' && w.getComputedStyle(d.querySelector('[data-label=Cancel]')).backgroundColor === 'rgb(255, 255, 255)', 'Cancel uses readable red on white regardless of dark note');
         d.querySelector('#new-text').value = ' '; action('Save');
         check(!!d.querySelector('.is-editing') && stored()[0].text === 'Exact QR body', 'icon Save preserves empty-body validation');
@@ -806,7 +814,7 @@ frame.onload = async () => {
         click('#action-style-button'); await reload();
         check(d.querySelector('#action-style-button').textContent === 'Use words' && !!d.querySelector('.icon-action'), 'icon preference survives reload');
         await importJSON(JSON.stringify([{ text: 'Imported icons', color: '#FFFFFF' }]));
-        check(!!d.querySelector('[data-label=Delete] svg') && w.getComputedStyle(d.querySelector('[data-label=Delete]')).color === 'rgb(176, 0, 32)', 'imported notes inherit icons and red Delete');
+        check(!!d.querySelector('[data-label=Delete] svg') && w.getComputedStyle(d.querySelector('[data-label=Delete]')).color === 'rgb(176, 0, 32)', 'imported notes inherit red Delete icon');
         add('New icon note', 'New body'); check(d.querySelectorAll('[data-label=Edit] svg').length === 2, 'new notes inherit icon preference');
         frame.style.width = '320px'; await new Promise(resolve => setTimeout(resolve, 40));
         check(d.documentElement.scrollWidth <= w.innerWidth && [...d.querySelectorAll('.icon-action')].every(b => b.getBoundingClientRect().height >= 32), 'icon controls fit 320px with usable hit areas');
@@ -995,7 +1003,7 @@ frame.onload = async () => {
         check(d.querySelector('#priority-toggle').getAttribute('aria-pressed') === 'false' && visiblePriorityOrder() === customPriorityOrder, 'custom arrangement is default view');
         click('#priority-toggle');
         check(visiblePriorityOrder() === 'Zero|One|Tie|Nine|Ten|Last priority|Unranked P0|Invalid', 'priority view sorts numeric tags with stable ties and unranked notes last');
-        check(stored().map(b => b.title).join('|') === customPriorityOrder && [...d.querySelectorAll('.drag-handle')].every(b => b.disabled), 'priority view preserves custom storage and disables ambiguous dragging');
+        check(stored().map(b => b.title).join('|') === customPriorityOrder && [...d.querySelectorAll('.reorder-control')].every(b => b.disabled), 'priority view preserves custom storage and disables ambiguous dragging');
         filterBy('#work'); check(visiblePriorityOrder() === 'One|Tie|Ten|Unranked P0', 'tag filtering remains functional in priority view');
         click('#priority-toggle'); check(visiblePriorityOrder() === 'Unranked P0|Ten|One|Tie', 'custom order restores within tag filter');
         filterBy(''); click('#priority-toggle');
@@ -1157,7 +1165,7 @@ frame.onload = async () => {
         check(!!d.querySelector('.qr-code') && d.querySelector('.code-format').value === 'qr', 'barcode error offers functional QR fallback');
         await importJSON(JSON.stringify([{ title: 'Ranked', text: '1234', tags: ['P1', 'same'] }, { title: 'Plain', text: '5678', tags: ['same'] }]));
         click('#priority-toggle');
-        check(d.querySelector('.priority-separator')?.textContent === 'Other notes' && [...d.querySelector('#text-blocks').children].filter(el => el.id !== 'connect-four').map(el => el.classList.contains('priority-separator') ? 'separator' : el.querySelector('.block-title').textContent).join('|') === 'Ranked|separator|Plain', 'priority separator divides ranked and normal notes in rendered order');
+        check(d.querySelector('.priority-separator')?.textContent === 'Other notes' && [...d.querySelector('#text-blocks').children].filter(el => el.id !== 'connect-four' && el.id !== 'keep-awake').map(el => el.classList.contains('priority-separator') ? 'separator' : el.querySelector('.block-title').textContent).join('|') === 'Ranked|separator|Plain', 'priority separator divides ranked and normal notes in rendered order');
         filterBy('#p1'); check(!d.querySelector('.priority-separator'), 'separator disappears when only ranked notes match'); filterBy(''); click('#priority-toggle');
         check(!d.querySelector('.priority-separator'), 'custom arrangement has no priority separator');
         frame.style.width = '1920px';

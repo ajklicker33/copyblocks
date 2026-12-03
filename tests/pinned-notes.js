@@ -1,0 +1,93 @@
+'use strict';
+async function testPinnedNotes() {
+    const q = s => d.querySelector(s), tick = () => new Promise(r => setTimeout(r, 60));
+    const fixtures = [
+        {title:'Pinned first', text:'  Exact\n<em>plain</em> 日本語  ', tags:['work','P2'], color:'#CDEEDC'},
+        {title:'Other note', text:'Other', tags:['work','P0'], color:'#E4EAF4'}
+    ];
+    await importJSON(JSON.stringify(fixtures)); await reload();
+    check(q('#pinned-section').hidden, 'pins: empty section has no reserved space');
+    q('.note-pin').click();
+    check(stored()[1].pinned && q('.pinned-note') && d.querySelectorAll('.text-block').length === 1, 'pins: explicit Pin moves same note to top without duplication');
+    const exact = fixtures[0].text; let copied = [];
+    Object.defineProperty(w.navigator, 'clipboard', {configurable:true,value:{writeText:async value => copied.push(value)}});
+    const tile = () => q('.pinned-note'), control = () => q('.pinned-copy');
+    control().dispatchEvent(new w.PointerEvent('pointerenter',{pointerType:'mouse',clientX:30,clientY:40}));
+    check(!q('#pinned-tooltip').hidden && q('#pinned-tooltip').textContent === exact && !q('#pinned-tooltip em'), 'pins: immediate preview preserves exact plain text');
+    const left = q('#pinned-tooltip').style.left;
+    control().dispatchEvent(new w.PointerEvent('pointermove',{pointerType:'mouse',clientX:100,clientY:70}));
+    check(q('#pinned-tooltip').style.left !== left && w.getComputedStyle(q('#pinned-tooltip')).pointerEvents === 'none', 'pins: preview follows pointer without intercepting clicks');
+    control().click(); await tick(); check(copied[0] === exact, 'pins: clicking copies exact body');
+    control().blur(); control().focus(); check(!q('#pinned-tooltip').hidden, 'pins: keyboard focus previews text');
+    d.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true})); check(q('#pinned-tooltip').hidden, 'pins: Escape dismisses preview');
+    const action = label => [...tile().querySelectorAll('button')].find(b => b.textContent === label);
+    tile().querySelector('details').open = true; action('Preview').click();
+    check(q('#pinned-preview').open && q('#pinned-preview-text').textContent === exact, 'pins: touch and keyboard full-text preview available');
+    q('#pinned-preview').close(); await tick();
+    action('Edit').click();
+    check(!q('.pinned-note') && q('.is-editing'), 'pins: editing presents one full card without a second copy');
+    q('#new-text').value = 'discard me'; q('#cancel-edit').click();
+    check(control() && stored().find(b=>b.pinned).text === exact, 'pins: Cancel restores compact tile and original text');
+    for (const width of [320,768,1200]) {
+        frame.style.width = width+'px'; await tick();
+        const r = tile().getBoundingClientRect();
+        check(Math.abs(r.width-r.height)<1 && d.documentElement.scrollWidth <= w.innerWidth, `pins: square geometry and no overflow at ${width}px`);
+    }
+    q('#priority-toggle').click(); filterBy('work');
+    check(tile() && q('.text-block') && q('#block-count').textContent.startsWith('2 of 2'), 'pins: filters Priority and counts include both sections');
+    check(tile().querySelector('.reorder-control').disabled, 'pins: drag disabled in filtered Priority view');
+    action('Unpin').click(); check(q('#pinned-section').hidden && d.querySelectorAll('.text-block').length===2, 'pins: explicit Unpin works while filtered');
+    filterBy(''); q('#priority-toggle').click();
+    const handle = q('.reorder-control'); handle.focus();
+    handle.dispatchEvent(new w.KeyboardEvent('keydown',{key:' ',bubbles:true}));
+    check(!q('#pinned-section').hidden && q('#pinned-section').getBoundingClientRect().height<=22, 'pins: empty drag destination is a minimal dotted line');
+    handle.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowUp',altKey:true,bubbles:true}));
+    check(q('#pinned-notes .drop-placeholder'), 'pins: keyboard can select upper section');
+    handle.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    check(tile() && stored().filter(b=>b.pinned).length===1, 'pins: keyboard drop persists pin membership');
+    const pinnedTitle = stored().find(b=>b.pinned).title;
+    const ph = tile().querySelector('.reorder-control');
+    ph.dispatchEvent(new w.KeyboardEvent('keydown',{key:' ',bubbles:true}));
+    ph.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,bubbles:true}));
+    ph.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    check(stored().find(b=>b.pinned).title===pinnedTitle && !q('.drop-placeholder'), 'pins: cancelled cross-section move retains original state');
+    const nativeSet = w.Storage.prototype.setItem;
+    w.Storage.prototype.setItem = function(key,value) { if(key==='textBlocks')throw Error('quota');return nativeSet.call(this,key,value); };
+    action('Unpin').click();
+    check(tile() && stored().some(b=>b.pinned), 'pins: failed persistence leaves pin intact');
+    w.Storage.prototype.setItem = nativeSet;
+    await reload(); check(q('.pinned-note') && stored().some(b=>b.pinned), 'pins: reload restores pinned membership');
+    const roundTrip = w.localStorage.getItem('textBlocks');
+    await importJSON(roundTrip);
+    check(w.localStorage.getItem('textBlocks') === roundTrip && q('.pinned-note'), 'pins: backup round trip retains pin and exact text');
+    await previewImport(JSON.stringify([{text:'invalid',pinned:'yes'}]));
+    check(q('#import-preview').hidden, 'pins: malformed pinned metadata is rejected');
+    q('#close-backups').click(); await tick();
+    await importJSON(JSON.stringify(fixtures));
+    check(q('#pinned-section').hidden, 'pins: legacy import defaults unpinned');
+    const pointer = async (type, x, y) => {
+        const r=frame.getBoundingClientRect();
+        window.testPointer={type,x:r.left+frame.clientLeft+x,y:r.top+frame.clientTop+y};
+        await until(()=>window.testPointer===null,'pin native '+type);
+    };
+    frame.style.position='fixed';frame.style.inset='0';frame.style.width='1000px';frame.style.height='900px';await tick();
+    const normalHandle=q('.text-block .reorder-control');normalHandle.focus({preventScroll:true});normalHandle.scrollIntoView({block:'center'});
+    let r=normalHandle.getBoundingClientRect();await pointer('mousePressed',r.left+15,r.top+15);
+    w.scrollTo(0,0);r=q('#pinned-section').getBoundingClientRect();await pointer('mouseMoved',r.left+20,r.top+7);
+    r=q('.drop-placeholder').getBoundingClientRect();await pointer('mouseReleased',r.left+20,r.top+20);
+    check(q('.pinned-note') && stored().filter(b=>b.pinned).length===1, 'pins: native mouse drag into empty section pins note');
+    let dragCopies=0;Object.defineProperty(w.navigator,'clipboard',{configurable:true,value:{writeText:async()=>dragCopies++}});
+    const upperHandle=q('.pinned-note .reorder-control');upperHandle.focus({preventScroll:true});r=upperHandle.getBoundingClientRect();
+    await pointer('touchStart',r.left+10,r.top+10);
+    r=q('.text-block').getBoundingClientRect();await pointer('touchMove',r.left+20,r.top+20);
+    r=q('.drop-placeholder').getBoundingClientRect();await pointer('touchEnd',r.left+20,r.top+20);
+    check(q('#pinned-section').hidden && stored().every(b=>!b.pinned) && dragCopies===0, 'pins: native touch drag unpins without copying');
+    await importJSON(JSON.stringify(fixtures.map(b=>({...b,pinned:true}))));
+    const reorder=q('.pinned-note .reorder-control');
+    reorder.dispatchEvent(new w.KeyboardEvent('keydown',{key:' ',bubbles:true}));
+    reorder.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+    reorder.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    check(stored()[1].title===fixtures[0].title && d.querySelectorAll('.pinned-note').length===2, 'pins: pinned order persists independently');
+    await importJSON(JSON.stringify(fixtures));
+    frame.style.position='';frame.style.inset='';frame.style.width='1200px';frame.style.height='900px';await reload();
+}

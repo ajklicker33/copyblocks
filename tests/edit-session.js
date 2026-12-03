@@ -9,7 +9,7 @@ async function testEditSession() {
     await importJSON(JSON.stringify(fixture));
     const original = JSON.stringify(stored());
     edit(); field('#block-title','Changed'); field('#new-text','Changed body'); field('#block-tags','changed'); color(); tap('#draft-save');
-    tap('#reverse-fill-colors'); field('#color-opacity-value-0',55); tap('[data-fill-direction="vertical"]');
+    tap('#move-color-0-down'); field('#color-opacity-value-0',55); tap('[data-fill-direction="vertical"]');
     q('#note-fill-style').value = 'dithered'; q('#note-fill-style').dispatchEvent(new w.Event('change'));
     tap('[data-component="text"]'); field('#new-text','Unsaved'); tap('#cancel-edit');
     check(JSON.stringify(stored()) === original, 'session: Cancel restores text tags complete palette opacity style and orientation across component switches');

@@ -58,7 +58,7 @@ async function testGameBlock() {
         check(d.documentElement.scrollWidth<=w.innerWidth && Math.abs(gameBox.width-noteBox.width)<2,`game block: uses one normal column without overflow at ${width}px`);
     }
     frame.style.width='1200px';await new Promise(r=>setTimeout(r,70));
-    q('.text-block .drag-handle').focus();await key('Space');await key('ArrowDown');await key('Space');
+    q('.text-block .reorder-control').focus();await key('Space');await key('ArrowDown');await key('Space');
     check(stored()[0].title==='Alpha P1' && q('#text-blocks').firstElementChild===q('#connect-four'),'game block: keyboard reorder skips fixed game slot');
     const setItem=w.Storage.prototype.setItem;w.Storage.prototype.setItem=()=>{throw Error('Full');};
     try {tap('#connect-four-toggle');} finally {w.Storage.prototype.setItem=setItem;}

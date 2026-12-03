@@ -96,22 +96,34 @@ window.ConnectFourEngine = createConnectFourEngine();
     const difficulty = $('#game-difficulty'), status = $('#game-status'), boardView = $('#game-board');
     const key = 'copyblocks.connectFour.v1', levels = ['easy', 'medium', 'hard'];
     const emptyScores = () => Object.fromEntries(levels.map(level => [level, { wins: 0, losses: 0, draws: 0 }]));
-    let state = { moves: [], difficulty: 'medium', scores: emptyScores() }, worker, workerUrl, timer, generation = 0;
+    const scoreName = outcome => outcome === 1 ? 'wins' : outcome === 2 ? 'losses' : outcome === 3 ? 'draws' : null;
+    let state = { moves: [], difficulty: 'medium', scores: emptyScores(), undoUsed: false, roundScore: null }, worker, workerUrl, timer, generation = 0;
     try {
         const saved = JSON.parse(localStorage.getItem(key));
         if (saved && levels.includes(saved.difficulty)) {
-            engine.replay(saved.moves);
+            const outcome = engine.result(engine.replay(saved.moves));
             if (!levels.every(level => ['wins', 'losses', 'draws'].every(name => Number.isSafeInteger(saved.scores?.[level]?.[name]) && saved.scores[level][name] >= 0))) throw new Error('Invalid scores');
-            state = { moves: saved.moves, difficulty: saved.difficulty, scores: saved.scores };
+            if (saved.undoUsed !== undefined && typeof saved.undoUsed !== 'boolean') throw new Error('Invalid Undo state');
+            if (saved.roundScore !== undefined && saved.roundScore !== null && (saved.roundScore !== scoreName(outcome) || !outcome)) throw new Error('Invalid round score');
+            const legacyScore = outcome && saved.scores[saved.difficulty][scoreName(outcome)] > 0 ? scoreName(outcome) : null;
+            state = { moves: saved.moves, difficulty: saved.difficulty, scores: saved.scores, undoUsed: saved.undoUsed ?? false,
+                roundScore: saved.roundScore === undefined ? legacyScore : saved.roundScore };
         }
     } catch { $('#game-storage').textContent = 'Game storage unavailable or invalid. Playing locally.'; }
     difficulty.value = state.difficulty;
     let board = engine.replay(state.moves);
-    function save() {
-        try { localStorage.setItem(key, JSON.stringify(state)); $('#game-storage').textContent = ''; }
-        catch { $('#game-storage').textContent = 'Game not saved. Keep this page open.'; }
+    let touchAim = null, touchHoldTimer, ignoreTouchClickUntil = 0, lastTouchDrop = -Infinity;
+    function cancelTouch() {
+        clearTimeout(touchHoldTimer);
+        if (!touchAim) return;
+        touchAim.button.classList.remove('game-aim'); touchAim = null; draw();
+    }
+    function save(value = state) {
+        try { localStorage.setItem(key, JSON.stringify(value)); $('#game-storage').textContent = ''; return true; }
+        catch { $('#game-storage').textContent = 'Game not saved. Keep this page open.'; return false; }
     }
     function stopCPU() {
+        cancelTouch();
         generation++; clearTimeout(timer); worker?.terminate(); worker = null;
         if (workerUrl) URL.revokeObjectURL(workerUrl); workerUrl = null;
     }
@@ -121,6 +133,11 @@ window.ConnectFourEngine = createConnectFourEngine();
         status.textContent = outcome ? ['','You win!','CPU wins.','Draw.'][outcome] : turn ? (panel.hidden ? 'CPU paused.' : 'CPU thinking…') : 'Your turn.';
         $('#game-moves').textContent = `${state.moves.length} moves · ${state.difficulty}${difficulty.value !== state.difficulty ? ' · new difficulty next game' : ''}`;
         $('#game-history').textContent = state.moves.length ? `Columns: ${state.moves.map(col => col + 1).join(', ')}` : 'No moves yet.';
+        const undo = $('#game-undo');
+        undo.disabled = state.undoUsed || !state.moves.length;
+        undo.textContent = state.undoUsed ? 'Undo used' : 'Undo';
+        undo.title = state.undoUsed ? 'Undo already used this game. New game restores it.' : 'Undo your last turn once per game, even after a loss';
+        undo.setAttribute('aria-label', state.undoUsed ? 'Undo used this game' : 'Undo last turn, one use per game');
         const score = state.scores[state.difficulty];
         $('#game-scores').textContent = `${state.difficulty}: ${score.wins} wins · ${score.losses} losses · ${score.draws} draws`;
         for (let col = 0; col < 7; col++) {
@@ -142,7 +159,7 @@ window.ConnectFourEngine = createConnectFourEngine();
         if (engine.drop(board, col, player) < 0) return;
         state.moves.push(col);
         const outcome = engine.result(board);
-        if (outcome) state.scores[state.difficulty][outcome === 1 ? 'wins' : outcome === 2 ? 'losses' : 'draws']++;
+        if (outcome) { state.roundScore = scoreName(outcome); state.scores[state.difficulty][state.roundScore]++; }
         save(); draw();
     }
     function cpu() {
@@ -159,8 +176,37 @@ window.ConnectFourEngine = createConnectFourEngine();
     }
     for (let col = 0; col < 7; col++) {
         const button = document.createElement('button'); button.type = 'button';
+        button.dataset.column = String(col + 1);
         for (let row = 0; row < 6; row++) { const cell = document.createElement('span'); cell.setAttribute('aria-hidden', 'true'); button.append(cell); }
-        button.addEventListener('click', () => { if (state.moves.length % 2 || panel.hidden) return; move(col); cpu(); });
+        button.addEventListener('pointerdown', event => {
+            if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+            ignoreTouchClickUntil = performance.now() + 1000;
+            cancelTouch();
+            if (!event.isPrimary || button.disabled || panel.hidden || state.moves.length % 2) return;
+            touchAim = { button, id: event.pointerId, x: event.clientX, y: event.clientY, started: performance.now(), moves: state.moves.length };
+            button.classList.add('game-aim');
+            touchHoldTimer = setTimeout(cancelTouch, 600);
+            status.textContent = `Column ${col + 1}: release to drop.`;
+        });
+        button.addEventListener('pointermove', event => {
+            if (touchAim?.id === event.pointerId && Math.hypot(event.clientX - touchAim.x, event.clientY - touchAim.y) > 10) cancelTouch();
+        });
+        button.addEventListener('pointercancel', cancelTouch);
+        button.addEventListener('lostpointercapture', cancelTouch);
+        button.addEventListener('pointerup', event => {
+            if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+            ignoreTouchClickUntil = performance.now() + 1000;
+            const aim = touchAim, now = performance.now(), bounds = button.getBoundingClientRect();
+            const valid = aim?.id === event.pointerId && aim.button === button && now - aim.started <= 600 && now - lastTouchDrop > 400 && aim.moves === state.moves.length &&
+                Math.hypot(event.clientX - aim.x, event.clientY - aim.y) <= 10 && event.clientX >= bounds.left && event.clientX <= bounds.right && event.clientY >= bounds.top && event.clientY <= bounds.bottom;
+            cancelTouch();
+            if (!valid || button.disabled || panel.hidden || state.moves.length % 2 || engine.result(board)) return;
+            lastTouchDrop = now; move(col); cpu();
+        });
+        button.addEventListener('click', event => {
+            if (event.pointerType === 'touch' || event.pointerType === 'pen' || event.sourceCapabilities?.firesTouchEvents || (!event.pointerType && event.detail > 0 && performance.now() < ignoreTouchClickUntil)) return;
+            if (state.moves.length % 2 || panel.hidden) return; move(col); cpu();
+        });
         button.addEventListener('keydown', event => {
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
             event.preventDefault();
@@ -182,13 +228,26 @@ window.ConnectFourEngine = createConnectFourEngine();
     }
     toggle.addEventListener('click', () => visibility(panel.hidden));
     $('#game-collapse').addEventListener('click', () => { visibility(false); toggle.focus({ preventScroll: true }); });
-    $('#game-new').addEventListener('click', () => { stopCPU(); state.moves = []; state.difficulty = difficulty.value; board = engine.replay([]); save(); draw(); });
+    $('#game-new').addEventListener('click', () => { stopCPU(); state.moves = []; state.undoUsed = false; state.roundScore = null; state.difficulty = difficulty.value; board = engine.replay([]); save(); draw(); });
+    $('#game-undo').addEventListener('click', () => {
+        if (state.undoUsed || !state.moves.length || panel.hidden) return;
+        const next = structuredClone(state);
+        next.moves.splice(next.moves.length - (next.moves.length % 2 ? 1 : 2));
+        if (next.roundScore) next.scores[next.difficulty][next.roundScore] = Math.max(0, next.scores[next.difficulty][next.roundScore] - 1);
+        next.roundScore = null; next.undoUsed = true;
+        if (!save(next)) { $('#game-storage').textContent = 'Undo could not be saved. The game and Undo allowance are unchanged. Try again.'; return; }
+        stopCPU(); state = next; board = engine.replay(state.moves); draw();
+        status.textContent = 'Last turn undone. Your turn; Undo used for this game.';
+        boardView.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+    });
     difficulty.addEventListener('change', () => { if (!state.moves.length) { state.difficulty = difficulty.value; save(); } draw(); });
-    $('#game-reset-scores').addEventListener('click', () => { if (confirm('Reset all Connect Four scores?')) { state.scores = emptyScores(); save(); draw(); } });
+    $('#game-reset-scores').addEventListener('click', () => { if (confirm('Reset all Connect Four scores?')) { state.scores = emptyScores(); state.roundScore = null; save(); draw(); } });
     const styleButton = $('#action-style-button');
     function present() { $('#game-new').textContent = styleButton.getAttribute('aria-pressed') === 'true' ? '↻' : 'New game'; }
     new MutationObserver(present).observe(styleButton, { attributes: true, attributeFilter: ['aria-pressed'] });
     window.addEventListener('pagehide', stopCPU);
+    window.addEventListener('blur', cancelTouch);
+    document.addEventListener('visibilitychange', cancelTouch);
     present();
     let visible = false;
     try { visible = localStorage.getItem('copyblocks.connectFour.visible') === 'true'; } catch { /* Default hidden if preferences cannot be read. */ }

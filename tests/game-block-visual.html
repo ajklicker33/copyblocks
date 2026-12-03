@@ -11,8 +11,10 @@ localStorage.setItem('textBlocks',JSON.stringify([
 {title:'Work only',text:'This note does not match both tags.',tags:['work'],color:'#FFFFFF'}
 ]));
 localStorage.setItem('preferredColumns','2');localStorage.setItem('surfaceColor','#FFFFFF');localStorage.setItem('preferredColor','#F0F0F0');localStorage.setItem('actionIconMode','false');
+const touchReview=new URLSearchParams(location.search).get('touchReview')==='1';
+if(touchReview){document.querySelector('h1').textContent='Connect Four touch controls';document.querySelector('p').textContent='Larger mobile controls, numbered column feedback, and release-to-drop gestures. Browser preview; physical device review remains manual.';}
 for(const width of [680,320]){
 const frame=document.createElement('iframe');frame.style.width=width+'px';frame.title=width+'px game grid';frame.src='../index.html';
-frame.onload=()=>{const d=frame.contentDocument;for(const tag of ['work','ideas'])d.querySelector('#tag-filter [data-tag-filter="tag:'+tag+'"]').click();d.querySelector('#priority-toggle').click();if(d.querySelector('#connect-four').hidden)d.querySelector('#connect-four-toggle').click();};document.querySelector('main').append(frame);
+frame.onload=()=>{const d=frame.contentDocument;for(const tag of ['work','ideas'])d.querySelector('#tag-filter [data-tag-filter="tag:'+tag+'"]').click();d.querySelector('#priority-toggle').click();if(d.querySelector('#connect-four').hidden)d.querySelector('#connect-four-toggle').click();if(touchReview){const aim=()=>{const b=d.querySelectorAll('#game-board button')[3],r=b.getBoundingClientRect();b.dispatchEvent(new frame.contentWindow.PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',pointerId:1,isPrimary:true,clientX:r.left+r.width/2,clientY:r.top+30}));};aim();setInterval(aim,400);}};document.querySelector('main').append(frame);
 }
 </script>
