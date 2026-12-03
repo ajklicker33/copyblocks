@@ -4,6 +4,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const $ = selector => document.querySelector(selector);
     const list = $('#text-blocks');
     const gameCard = $('#connect-four');
+    const pinnedList = $('#pinned-notes'), pinnedSection = $('#pinned-section'), pinnedTooltip = $('#pinned-tooltip');
     const title = $('#block-title');
     const text = $('#new-text');
     const tagInput = $('#block-tags');
@@ -43,7 +44,9 @@ document.addEventListener('DOMContentLoaded', () => {
     let textColorControl;
     let storageBlocked = false;
     let dragging = null;
+    let surfacePickup = null, surfaceTimer, suppressSurfaceClickUntil = 0;
     let iconMode = false;
+    let armedDelete = null;
     const openQR = new WeakSet();
     const qrViews = new WeakMap();
     const chipTargets = new WeakMap();
@@ -120,6 +123,8 @@ document.addEventListener('DOMContentLoaded', () => {
             (b.tags !== undefined && (!Array.isArray(b.tags) || b.tags.some(tag => typeof tag !== 'string'))))) throw new Error('Invalid backup');
         return data.map(b => {
             const block = { title: b.title || 'Untitled', text: b.text, tags: normalizeTags(b.tags || []), color: opaqueHex(b.color, '#F8F8F8') };
+            if (b.pinned !== undefined && typeof b.pinned !== 'boolean') throw new Error('Invalid pinned note setting');
+            if (b.pinned) block.pinned = true;
             if (b.textColor !== undefined) {
                 if (typeof b.textColor !== 'string' || !/^#[\da-f]{6}$/i.test(b.textColor)) throw new Error('Invalid text color');
                 block.textColor = b.textColor.toUpperCase();
@@ -223,7 +228,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function finishEditing() {
         const block = editing, x = scrollX, y = scrollY;
         resetEditor(); render();
-        (list.querySelector(`[data-index="${blocks.indexOf(block)}"] [data-label="Edit"]`) || $('#new-block')).focus({ preventScroll: true });
+        (document.querySelector(`[data-index="${blocks.indexOf(block)}"] .pinned-copy, [data-index="${blocks.indexOf(block)}"] [data-label="Edit"]`) || $('#new-block')).focus({ preventScroll: true });
         window.scrollTo(x, y);
     }
     function restoreSession() {
@@ -310,6 +315,8 @@ document.addEventListener('DOMContentLoaded', () => {
         Delete: 'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
         Save: 'M4 3h13l4 4v14H3V3z M7 3v6h10V3 M7 21v-8h10v8',
         Cancel: 'm5 5 14 14 M19 5 5 19',
+        'Pin note': 'M8 3h8 M9 3v7l-4 4h14l-4-4V3 M12 14v8',
+        'Unpin note': 'M8 3h8 M9 3v7l-4 4h14l-4-4V3 M12 14v8 M3 3l18 18',
         'Show QR/Barcode': 'M3 3h6v6H3z M15 3h6v6h-6z M3 15h6v6H3z M15 13v8 M12 16h9 M18 19h3',
         'Hide QR/Barcode': 'M3 3h6v6H3z M15 3h6v6h-6z M3 15h6v6H3z M14 17h8'
     };
@@ -318,8 +325,15 @@ document.addEventListener('DOMContentLoaded', () => {
         control.setAttribute('aria-label', label === 'Save' ? 'Save changes' : label);
         control.title = label === 'Save' ? 'Save changes' : label;
         control.classList.toggle('danger-action', label === 'Delete' || label === 'Cancel');
-        control.classList.toggle('icon-action', iconMode);
+        const confirmingDelete = label === 'Delete' && armedDelete?.control === control;
+        control.classList.toggle('icon-action', iconMode && !confirmingDelete);
         control.replaceChildren();
+        if (confirmingDelete) {
+            control.textContent = 'Certain?';
+            control.setAttribute('aria-label', `Certain? Delete ${armedDelete.block.title}`);
+            control.title = 'Click again to delete this note. Escape cancels.';
+            return;
+        }
         if (iconMode) {
             const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
             svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
@@ -343,6 +357,34 @@ document.addEventListener('DOMContentLoaded', () => {
     function actionButton(label, action) {
         const control = button(label, action); presentAction(control, label); return control;
     }
+    function disarmDelete() {
+        const control = armedDelete?.control; armedDelete = null;
+        if (control) presentAction(control, 'Delete');
+    }
+    function confirmDelete(block, control) {
+        if (armedDelete?.block !== block || armedDelete.control !== control) {
+            disarmDelete(); control.focus({ preventScroll: true }); armedDelete = { block, control };
+            presentAction(control, 'Delete');
+            $('#copy-status').textContent = `Delete ${block.title}? Activate Certain? to confirm, or Escape to cancel.`;
+            control.addEventListener('blur', disarmDelete, { once: true }); return;
+        }
+        const index = blocks.indexOf(block);
+        disarmDelete();
+        if (index < 0) return;
+        if (storageBlocked) { notify('Saved data could not be read. Recover it before deleting notes.'); return; }
+        const next = blocks.filter(value => value !== block);
+        if (!write('textBlocks', JSON.stringify(next))) return;
+        blocks = next; render(); notify('Note deleted.');
+        (list.querySelector(`[data-index="${Math.min(index, blocks.length - 1)}"] [data-label="Edit"]`) || $('#new-block')).focus({ preventScroll: true });
+    }
+    for (const type of ['pointerdown', 'click']) document.addEventListener(type, event => {
+        if (armedDelete && !armedDelete.control.contains(event.target)) disarmDelete();
+    }, true);
+    document.addEventListener('keydown', event => {
+        if (!armedDelete) return;
+        if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); disarmDelete(); $('#copy-status').textContent = 'Deletion cancelled.'; }
+        else if (event.repeat && (event.key === 'Enter' || event.key === ' ') && armedDelete.control === event.target) event.preventDefault();
+    }, true);
     function updateActionStyle() {
         $('#action-style-button').textContent = iconMode ? 'Use words' : 'Use icons';
         $('#action-style-button').setAttribute('aria-pressed', String(iconMode));
@@ -391,6 +433,45 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         return [...links];
     }
+    let middleGesture = null;
+    function middleNote(target) {
+        if (!(target instanceof Element) || dragging) return null;
+        const card = target.closest('.text-block, .pinned-note');
+        if (!card || card.classList.contains('is-editing') || target.closest('.qr-view, .pinned-actions')) return null;
+        const control = target.closest('a, button, input, textarea, select, summary, [contenteditable], [role="button"]');
+        if (control && !control.classList.contains('pinned-copy')) return null;
+        const block = blocks[Number(card.dataset.index)];
+        const url = block && linksIn(block.text)[0];
+        return url ? {card, block, url} : null;
+    }
+    document.addEventListener('mousedown', event => {
+        middleGesture = null;
+        if (event.button !== 1 || event.defaultPrevented) return;
+        const note = middleNote(event.target); if (!note) return;
+        middleGesture = {...note, x:event.clientX, y:event.clientY, ready:false};
+        // Prevent middle-button autoscroll only for a note with a link.
+        event.preventDefault();
+    });
+    document.addEventListener('mousemove', event => {
+        if (middleGesture && Math.hypot(event.clientX-middleGesture.x, event.clientY-middleGesture.y)>8) middleGesture=null;
+    });
+    document.addEventListener('mouseup', event => {
+        if (!middleGesture) return;
+        const note=middleNote(event.target);
+        if (event.button!==1 || note?.card!==middleGesture.card || Math.hypot(event.clientX-middleGesture.x,event.clientY-middleGesture.y)>8) { middleGesture=null; return; }
+        middleGesture.ready=true;
+    });
+    document.addEventListener('auxclick', event => {
+        const gesture=middleGesture; middleGesture=null;
+        if (event.button!==1 || event.defaultPrevented || !gesture?.ready) return;
+        const note=middleNote(event.target);
+        if (note?.card!==gesture.card || note.block!==gesture.block || note.url!==gesture.url) return;
+        event.preventDefault(); hidePinnedTooltip();
+        window.open(note.url, '_blank', 'noopener,noreferrer');
+    });
+    document.addEventListener('pointercancel', () => { middleGesture=null; });
+    document.addEventListener('keydown', event => { if (event.key==='Escape') middleGesture=null; });
+    window.addEventListener('blur', () => { middleGesture=null; });
     function linkList(urls) {
         const items = document.createElement(urls.length > 1 ? 'ol' : 'ul'); items.className = 'link-list';
         for (const url of urls) {
@@ -590,41 +671,110 @@ document.addEventListener('DOMContentLoaded', () => {
             (replacement || $('#all-tags')).focus({ preventScroll: true });
         }
     }
+    function hidePinnedTooltip() {
+        pinnedTooltip.hidden = true;
+        pinnedList.querySelectorAll('[aria-describedby="pinned-tooltip"]').forEach(control => control.removeAttribute('aria-describedby'));
+    }
+    function showPinnedTooltip(block, control, point) {
+        if (dragging) return;
+        pinnedTooltip.textContent = block.text; pinnedTooltip.hidden = false;
+        control.setAttribute('aria-describedby', 'pinned-tooltip');
+        const bounds = control.getBoundingClientRect();
+        const x = point?.clientX ?? bounds.left, y = point?.clientY ?? bounds.bottom;
+        const rect = pinnedTooltip.getBoundingClientRect();
+        pinnedTooltip.style.left = `${Math.max(8, Math.min(x + 14, innerWidth - rect.width - 8))}px`;
+        pinnedTooltip.style.top = `${Math.max(8, Math.min(y + 14, innerHeight - rect.height - 8))}px`;
+    }
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') hidePinnedTooltip(); });
+    window.addEventListener('scroll', hidePinnedTooltip, true);
+    window.addEventListener('blur', hidePinnedTooltip);
+    function moveNote(block, pinned, position) {
+        if (storageBlocked) { notify('Recover saved data before moving notes.'); return false; }
+        const remaining = blocks.filter(item => item !== block);
+        const peers = remaining.filter(item => !!item.pinned === pinned);
+        const before = peers[position];
+        const index = before ? remaining.indexOf(before) : peers.length ? remaining.indexOf(peers.at(-1)) + 1 : remaining.length;
+        const value = { ...block }; if (pinned) value.pinned = true; else delete value.pinned;
+        remaining.splice(index, 0, value);
+        if (!write('textBlocks', JSON.stringify(remaining))) return false;
+        if (pinned) block.pinned = true; else delete block.pinned;
+        remaining[index] = block; blocks = remaining; return true;
+    }
+    function changePinned(block) {
+        transitionDraft(() => {
+            const pinned = !block.pinned;
+            if (!moveNote(block, pinned, blocks.length)) return;
+            render();
+            document.querySelector(`[data-index="${blocks.indexOf(block)}"] .pinned-copy, [data-index="${blocks.indexOf(block)}"] [data-label="Edit"]`)?.focus({preventScroll:true});
+            notify(pinned ? 'Note pinned.' : 'Note moved to normal blocks.');
+        });
+    }
+    function pinnedTile(block, index) {
+        const card = document.createElement('article'); card.className = 'pinned-note'; card.dataset.index = index;
+        card.style.color = blockForeground(block); BlockFills.apply(card, block.fill, block.color, block.colorOpacity);
+        const control = button(block.title, () => { hidePinnedTooltip(); copy(block.text, card); });
+        control.className = 'pinned-copy'; control.setAttribute('aria-label', `Copy ${block.title}`);
+        const label = document.createElement('span'); label.textContent = block.title; control.replaceChildren(label);
+        control.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') showPinnedTooltip(block, control, event); });
+        control.addEventListener('pointermove', event => { if (event.pointerType !== 'touch') showPinnedTooltip(block, control, event); });
+        control.addEventListener('pointerleave', hidePinnedTooltip);
+        control.addEventListener('focus', () => showPinnedTooltip(block, control)); control.addEventListener('blur', hidePinnedTooltip);
+        const menu = document.createElement('details'); menu.className = 'pinned-actions';
+        const summary = document.createElement('summary'); summary.textContent = '…'; summary.setAttribute('aria-label', `Actions for ${block.title}`);
+        const actions = document.createElement('div');
+        actions.append(button('Preview', () => {
+            hidePinnedTooltip(); $('#pinned-preview-title').textContent = block.title;
+            $('#pinned-preview-text').textContent = block.text; $('#pinned-preview').showModal();
+        }), button('Edit', () => beginEdit(block)), button('Unpin', () => changePinned(block)));
+        menu.addEventListener('toggle', () => { if (menu.open) hidePinnedTooltip(); });
+        menu.append(summary, actions);
+        const handle = button('Reorder', () => {}); handle.className = 'reorder-control';
+        handle.setAttribute('aria-label', `Reorder ${block.title}`); handle.setAttribute('aria-describedby', 'reorder-help'); handle.setAttribute('aria-pressed', 'false');
+        handle.disabled = !!editing || creating || !!activeFilter || priorityView;
+        wireReorder(block, card, handle);
+        card.append(control, menu, handle); pinnedList.append(card);
+    }
+    const sectionList = pinned => pinned ? pinnedList : list;
+    const sectionCards = pinned => [...sectionList(pinned).querySelectorAll(pinned ? '.pinned-note' : '.text-block')].filter(card => card !== dragging?.card);
     const announceMove = message => { $('#reorder-status').textContent = message; };
     function endMove(commit = false, focus = true) {
+        cancelSurfacePickup();
         if (!dragging) return;
         const x = window.scrollX, y = window.scrollY;
         const move = dragging; dragging = null;
+        if (move.surface) suppressSurfaceClickUntil = performance.now() + 700;
         cancelAnimationFrame(move.frame);
-        if (move.handle.hasPointerCapture(move.pointerId)) move.handle.releasePointerCapture(move.pointerId);
+        if (move.pointerId !== undefined && move.card.hasPointerCapture(move.pointerId)) move.card.releasePointerCapture(move.pointerId);
         move.card.classList.remove('dragging');
         for (const key of ['width', 'height', 'left', 'top']) move.card.style[key] = '';
         move.placeholder.replaceWith(move.card);
-        move.handle.setAttribute('aria-pressed', 'false');
+        move.handle?.setAttribute('aria-pressed', 'false');
         let saved = false;
-        if (commit && move.position !== move.from && !editing && !activeFilter && !priorityView) {
-            const reordered = blocks.filter(block => block !== move.block);
-            reordered.splice(move.position, 0, move.block);
-            if (write('textBlocks', JSON.stringify(reordered))) { blocks = reordered; saved = true; }
+        if (commit && (move.position !== move.from || move.pinned !== move.originalPinned) && !editing && !activeFilter && !priorityView) {
+            saved = moveNote(move.block, move.pinned, move.position);
         }
         announceMove(saved ? `Moved ${move.block.title} to position ${move.position + 1} of ${blocks.length}.` : 'Reordering cancelled; order unchanged.');
         if (saved) render();
         else {
             // Restore the original DOM position after a cancelled preview.
-            const siblings = [...list.querySelectorAll('.text-block')].filter(card => card !== move.card);
-            list.insertBefore(move.card, siblings[move.from] || null);
+            const siblings = sectionCards(move.originalPinned).filter(card => card !== move.card);
+            sectionList(move.originalPinned).insertBefore(move.card, siblings[move.from] || null);
         }
-        if (focus) list.querySelector(`[data-index="${blocks.indexOf(move.block)}"] .drag-handle`)?.focus({ preventScroll: true });
+        pinnedSection.classList.remove('drop-available'); list.classList.remove('drop-available');
+        pinnedSection.hidden = !pinnedList.children.length;
+        if (focus) document.querySelector(`[data-index="${blocks.indexOf(move.block)}"]${move.handle ? " .reorder-control" : ""}`)?.focus({ preventScroll: true });
         // Rebuilding the grid can temporarily shrink the page and clamp its scroll.
         // Preserve the release position, including any intentional drag-edge scrolling.
         window.scrollTo(x, y);
     }
-    function placeMove(position) {
+    function placeMove(position, pinned = dragging?.pinned) {
         if (!dragging) return;
         const move = dragging;
-        move.position = Math.max(0, Math.min(blocks.length - 1, position));
-        const cards = [...list.querySelectorAll('.text-block')].filter(card => card !== move.card);
-        list.insertBefore(move.placeholder, cards[move.position] || null);
+        move.pinned = pinned;
+        const cards = sectionCards(pinned);
+        move.position = Math.max(0, Math.min(cards.length, position));
+        move.placeholder.style.height = pinned ? (pinnedList.querySelector('.pinned-note:not(.dragging)')?.getBoundingClientRect().width || 104) + 'px' : move.card.getBoundingClientRect().height + 'px';
+        sectionList(pinned).insertBefore(move.placeholder, cards[move.position] || null);
         if (move.pointerId === undefined) {
             move.placeholder.scrollIntoView({ block: 'nearest' });
             const rect = move.placeholder.getBoundingClientRect();
@@ -635,14 +785,17 @@ document.addEventListener('DOMContentLoaded', () => {
     function pointerDestination(x, y) {
         const move = dragging;
         if (!move) return false;
-        const bounds = list.getBoundingClientRect();
+        const pinBounds = pinnedSection.getBoundingClientRect();
+        const pinned = x >= pinBounds.left && x <= pinBounds.right && y >= pinBounds.top && y <= pinBounds.bottom;
+        const target = sectionList(pinned), bounds = (pinned ? pinnedSection : list).getBoundingClientRect();
         const valid = x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom && y >= 0 && y <= innerHeight;
         move.valid = valid;
         move.placeholder.classList.toggle('invalid-drop', !valid);
         if (!valid) return false;
+        if (pinned !== move.pinned) placeMove(sectionCards(pinned).length, pinned);
         const hole = move.placeholder.getBoundingClientRect();
         if (x >= hole.left && x <= hole.right && y >= hole.top && y <= hole.bottom) return true;
-        const cards = [...list.querySelectorAll('.text-block')].filter(card => card !== move.card);
+        const cards = sectionCards(pinned);
         let closest, distance = Infinity;
         cards.forEach((card, index) => {
             const rect = card.getBoundingClientRect();
@@ -653,7 +806,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         if (closest) {
             const { rect, index } = closest;
-            const columns = getComputedStyle(list).gridTemplateColumns.split(' ').length;
+            const columns = getComputedStyle(target).gridTemplateColumns.split(' ').length;
             const after = y > rect.bottom || (y >= rect.top && (columns === 1 ? y > (rect.top + rect.bottom) / 2 : x > (rect.left + rect.right) / 2));
             const position = index + Number(after);
             if (position !== move.position) placeMove(position);
@@ -661,20 +814,23 @@ document.addEventListener('DOMContentLoaded', () => {
         return true;
     }
     function startMove(block, card, handle, event) {
-        if (editing || activeFilter || priorityView || blocks.length < 2 || dragging) return;
+        if (editing || creating || activeFilter || priorityView || dragging) return;
+        hidePinnedTooltip();
         const rect = card.getBoundingClientRect();
         const placeholder = document.createElement('div'); placeholder.className = 'drop-placeholder';
         placeholder.style.height = `${rect.height}px`; placeholder.setAttribute('aria-hidden', 'true');
         card.before(placeholder);
-        dragging = { block, card, handle, placeholder, from: blocks.indexOf(block), position: blocks.indexOf(block),
+        const pinned = !!block.pinned, position = blocks.filter(item => !!item.pinned === pinned).indexOf(block);
+        dragging = { block, card, handle, placeholder, from: position, position, pinned, originalPinned: pinned,
             pointerId: event?.pointerId, x: event?.clientX, y: event?.clientY, offsetX: (event?.clientX ?? rect.left) - rect.left,
             offsetY: (event?.clientY ?? rect.top) - rect.top, valid: true };
         card.style.width = `${rect.width}px`; card.style.height = `${rect.height}px`;
         card.style.left = `${rect.left}px`; card.style.top = `${rect.top}px`;
-        card.classList.add('dragging'); handle.setAttribute('aria-pressed', 'true');
-        handle.focus({ preventScroll: true });
+        card.classList.add('dragging'); handle?.setAttribute('aria-pressed', 'true');
+        pinnedSection.hidden = false; pinnedSection.classList.add('drop-available'); list.classList.add('drop-available');
+        (handle || card).focus({ preventScroll: true });
         if (event) {
-            handle.setPointerCapture(event.pointerId);
+            card.setPointerCapture(event.pointerId);
             const scroll = () => {
                 if (!dragging) return;
                 const move = dragging, bounds = list.getBoundingClientRect();
@@ -688,24 +844,72 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         announceMove(`Picked up ${block.title}, position ${dragging.from + 1} of ${blocks.length}. Use arrows to move; Escape cancels.`);
     }
-    function wireHandle(block, card, handle) {
+    function cancelSurfacePickup() { clearTimeout(surfaceTimer); surfacePickup = null; }
+    function beginSurfaceMove() {
+        const pickup = surfacePickup; cancelSurfacePickup();
+        if (!pickup || !pickup.card.isConnected) return;
+        startMove(pickup.block, pickup.card, null, pickup.event);
+        if (!dragging) return;
+        dragging.surface = true; dragging.surfaceTouch = pickup.event.pointerType === 'touch';
+        suppressSurfaceClickUntil = performance.now() + 700;
+        window.getSelection()?.removeAllRanges();
+    }
+    document.addEventListener('pointerdown', () => { if (!dragging) suppressSurfaceClickUntil = 0; }, true);
+    document.addEventListener('pointerdown', event => {
+        cancelSurfacePickup();
+        if (event.button !== 0 || !event.isPrimary || event.shiftKey || editing || creating || activeFilter || priorityView || dragging || event.defaultPrevented) return;
+        const target = event.target, card = target.closest('.text-block, .pinned-note');
+        if (!card || target.closest('.qr-view, .pinned-actions')) return;
+        const control = target.closest('a, button, input, textarea, select, summary, [contenteditable], [role="button"]');
+        if (control && !control.classList.contains('pinned-copy')) return;
+        const block = blocks[Number(card.dataset.index)];
+        if (!block) return;
+        surfacePickup = {card, block, event};
+        if (event.pointerType === 'touch') surfaceTimer = setTimeout(beginSurfaceMove, 400);
+        else event.preventDefault();
+    });
+    document.addEventListener('pointermove', event => {
+        const pickup = surfacePickup;
+        if (!pickup || event.pointerId !== pickup.event.pointerId) return;
+        if (!(event.buttons & 1)) { cancelSurfacePickup(); return; }
+        const distance = Math.hypot(event.clientX-pickup.event.clientX,event.clientY-pickup.event.clientY);
+        if (distance <= 8) return;
+        if (event.pointerType === 'touch') { cancelSurfacePickup(); return; }
+        beginSurfaceMove();
+        if (dragging?.surface) {
+            dragging.x=event.clientX; dragging.y=event.clientY;
+            dragging.card.style.left=`${event.clientX-dragging.offsetX}px`; dragging.card.style.top=`${event.clientY-dragging.offsetY}px`;
+            pointerDestination(event.clientX,event.clientY);
+        }
+    });
+    document.addEventListener('pointerup', cancelSurfacePickup);
+    document.addEventListener('pointercancel', cancelSurfacePickup);
+    document.addEventListener('touchmove', event => { if (dragging?.surfaceTouch) event.preventDefault(); }, {passive:false});
+    document.addEventListener('contextmenu', event => { if (surfacePickup?.event.pointerType === 'touch' || dragging?.surfaceTouch) event.preventDefault(); });
+    document.addEventListener('click', event => {
+        if (event.detail && (dragging?.surface || performance.now()<suppressSurfaceClickUntil)) { event.preventDefault(); event.stopImmediatePropagation(); return; }
+        if (event.shiftKey && event.target.closest('.text-block, .pinned-note') && !event.target.closest('a, button, input, textarea, select, summary')) { event.stopPropagation(); }
+    }, true);
+    function wireReorder(block, card, handle) {
+        card.tabIndex = -1;
         handle.addEventListener('pointerdown', event => {
             if (event.button !== 0 || !event.isPrimary || handle.disabled) return;
             event.preventDefault(); event.stopPropagation(); startMove(block, card, handle, event);
         });
-        handle.addEventListener('pointermove', event => {
+        card.addEventListener('pointermove', event => {
             if (!dragging || dragging.pointerId !== event.pointerId) return;
             dragging.x = event.clientX; dragging.y = event.clientY;
             card.style.left = `${event.clientX - dragging.offsetX}px`; card.style.top = `${event.clientY - dragging.offsetY}px`;
             pointerDestination(event.clientX, event.clientY);
         });
-        handle.addEventListener('pointerup', event => {
+        card.addEventListener('pointerup', event => {
             if (dragging?.pointerId !== event.pointerId) return;
-            const bounds = list.getBoundingClientRect();
+            pointerDestination(event.clientX, event.clientY);
+            const bounds = (dragging.pinned ? pinnedSection : list).getBoundingClientRect();
             const valid = dragging.valid && event.clientX >= bounds.left && event.clientX <= bounds.right && event.clientY >= Math.max(0, bounds.top) && event.clientY <= Math.min(innerHeight, bounds.bottom);
             endMove(valid);
         });
-        for (const kind of ['pointercancel', 'lostpointercapture']) handle.addEventListener(kind, () => { if (dragging?.handle === handle) endMove(); });
+        for (const kind of ['pointercancel', 'lostpointercapture']) card.addEventListener(kind, event => { if (dragging?.card === card && event.target === card) endMove(); });
         handle.addEventListener('keydown', event => {
             if (handle.disabled) return;
             if (event.key === ' ' || event.key === 'Enter') {
@@ -713,7 +917,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (dragging) endMove(true); else startMove(block, card, handle);
             } else if (dragging?.handle === handle && event.key.startsWith('Arrow')) {
                 event.preventDefault();
-                const columns = getComputedStyle(list).gridTemplateColumns.split(' ').length;
+                if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) { placeMove(0, event.key === 'ArrowUp'); return; }
+                const columns = getComputedStyle(sectionList(dragging.pinned)).gridTemplateColumns.split(' ').length;
                 const offset = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key];
                 placeMove(dragging.position + offset);
             } else if (dragging && (event.key === 'Escape' || event.key === 'Tab')) {
@@ -721,11 +926,13 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     }
-    document.addEventListener('keydown', event => { if (event.key === 'Escape' && dragging) { event.preventDefault(); endMove(); } });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') { cancelSurfacePickup(); if (dragging) { event.preventDefault(); endMove(); } } });
     window.addEventListener('blur', () => endMove(false, false));
     window.addEventListener('resize', () => endMove());
     document.addEventListener('visibilitychange', () => { if (document.hidden) endMove(false, false); });
     function render() {
+        hidePinnedTooltip();
+        disarmDelete();
         const focusedField = editorPanel.contains(document.activeElement) ? document.activeElement : null;
         const selection = focusedField && typeof focusedField.selectionStart === 'number' ? [focusedField.selectionStart, focusedField.selectionEnd, focusedField.selectionDirection] : null;
         const scrollPosition = [scrollX, scrollY];
@@ -741,17 +948,19 @@ document.addEventListener('DOMContentLoaded', () => {
         const editingException = editing && !matchesFilter(editing);
         const displayBlocks = blocks.map((block, index) => ({ block, index }));
         if (priorityView) displayBlocks.sort((a, b) => priorityOf(a.block) - priorityOf(b.block) || a.index - b.index);
-        for (const child of [...list.children]) if (child !== gameCard) child.remove();
+        for (const child of [...list.children]) if (child !== gameCard && child.id !== 'keep-awake') child.remove();
+        pinnedList.replaceChildren();
         if (creating) {
             const draftCard = document.createElement('article'); draftCard.className = 'new-block-card';
             draftCard.setAttribute('aria-label', 'New block draft'); draftCard.append(editorPanel); list.append(draftCard);
             BlockFills.apply(draftCard, fillDraft.style === 'solid' ? null : fillDraft, selectedColor, fillDraft.opacities?.[0]);
         }
         const visibleBlocks = displayBlocks.filter(({ block }) => block === editing || matchesFilter(block));
-        const hasPriority = priorityView && visibleBlocks.some(({ block }) => priorityOf(block) < Infinity);
+        const hasPriority = priorityView && visibleBlocks.some(({ block }) => (!block.pinned || block === editing) && priorityOf(block) < Infinity);
         let divided = false;
         displayBlocks.forEach(({ block, index }) => {
             if (block !== editing && !matchesFilter(block)) return;
+            if (block.pinned && block !== editing) { pinnedTile(block, index); return; }
             if (hasPriority && !divided && priorityOf(block) === Infinity) {
                 const separator = document.createElement('div'); separator.className = 'priority-separator';
                 separator.setAttribute('role', 'separator'); separator.setAttribute('aria-label', 'Other notes');
@@ -759,6 +968,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (block.codePin) openQR.add(block);
             const card = document.createElement('article'); card.className = 'text-block';
+            card.title = 'Drag to move. Hold Shift to select text. On touch, hold briefly then drag.';
             card.style.backgroundColor = block.color; card.draggable = false;
             card.style.color = blockForeground(block);
             BlockFills.apply(card, block.fill, block.color, block.colorOpacity);
@@ -776,12 +986,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const actions = document.createElement('div'); actions.className = 'block-actions block-top-actions';
             const footer = document.createElement('div'); footer.className = 'block-footer';
             const codeActions = document.createElement('div'); codeActions.className = 'block-actions block-code-actions';
-            const handle = button('⠿ Reorder', () => {}); handle.className = 'drag-handle';
+            const handle = button('Reorder', () => {}); handle.className = 'reorder-control';
             handle.setAttribute('aria-label', `Reorder ${block.title}`);
             handle.setAttribute('aria-describedby', 'reorder-help'); handle.setAttribute('aria-pressed', 'false');
-            handle.disabled = !!editing || creating || !!activeFilter || priorityView || blocks.length < 2;
+            handle.disabled = !!editing || creating || !!activeFilter || priorityView;
             handle.title = priorityView ? 'Switch off Priority to arrange notes.' : editing || creating ? 'Finish editing before reordering.' : activeFilter ? 'Clear the tag filter to reorder.' : 'Drag to reorder, or use Space and arrow keys.';
-            wireHandle(block, card, handle);
+            wireReorder(block, card, handle);
             footer.append(codeActions, handle);
             actions.append(actionButton(block === editing ? 'Duplicate' : 'Copy', () => {
                 if (block === editing) duplicateDraft(); else copy(block.text, card);
@@ -790,9 +1000,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 beginEdit(block);
             }), actionButton(block === editing ? 'Cancel' : 'Delete', () => {
                 if (block === editing) { $('#cancel-edit').click(); return; }
-                if (!confirm(`Delete "${block.title}"?`)) return;
-                if (editing === block) resetEditor();
-                blocks.splice(index, 1); save(); render();
+                confirmDelete(block, actions.querySelector('[data-label="Delete"]'));
             }));
             card.prepend(actions);
             if (block === editing && component === 'color') actions.querySelector('[data-label="Save"]').hidden = true;
@@ -855,12 +1063,16 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             qrButton.setAttribute('aria-expanded', String(openQR.has(block)));
             codeActions.append(qrButton);
+            const pinButton = actionButton(block.pinned ? 'Unpin note' : 'Pin note', () => changePinned(block));
+            pinButton.classList.add('note-pin'); pinButton.disabled = !!editing || creating;
+            codeActions.append(pinButton);
             if (openQR.has(block)) card.insertBefore(qrView(block), footer);
             card.addEventListener('click', () => { if (block !== editing) copy(block.text, card); });
             card.addEventListener('dragstart', event => event.preventDefault());
             list.append(card);
         });
-        $('#empty-state').hidden = !!list.querySelector('.text-block, .new-block-card');
+        pinnedSection.hidden = !pinnedList.children.length;
+        $('#empty-state').hidden = !!list.querySelector('.text-block, .new-block-card') || !!pinnedList.children.length;
         $('#empty-state').textContent = activeFilter ? 'No notes match all selected tags. Remove a tag or choose All.' : 'No notes to show. Choose New block.';
         $('#block-count').textContent = `${matchingCount} of ${blocks.length} blocks${editingException ? ' match the filter (+1 editing block)' : ''}`;
         if (focusedChip) (restoredChip || $('#all-tags')).focus({ preventScroll: true });
@@ -951,6 +1163,24 @@ document.addEventListener('DOMContentLoaded', () => {
         slider.addEventListener('input', () => accept(slider)); number.addEventListener('input', () => accept(number));
         row.append(label, slider, number, percent); return row;
     }
+    function colorMoveControls(index) {
+        const controls = document.createElement('span'); controls.className = 'color-move-controls';
+        for (const [direction, offset, symbol] of [['up', -1, '↑'], ['down', 1, '↓']]) {
+            const destination = index + offset;
+            if (destination < 0 || destination >= fillDraft.colors.length) continue;
+            const control = button(symbol, () => {
+                if (!validColorDraft()) return;
+                [fillDraft.colors[index], fillDraft.colors[destination]] = [fillDraft.colors[destination], fillDraft.colors[index]];
+                if (fillDraft.opacities) [fillDraft.opacities[index], fillDraft.opacities[destination]] = [fillDraft.opacities[destination], fillDraft.opacities[index]];
+                chooseColor(fillDraft.colors[0]); renderFillControls(); savePickedColor(selectedColor);
+                ($(`#move-color-${destination}-${direction}`) || $(`#move-color-${destination}-${direction === 'up' ? 'down' : 'up'}`))?.focus({preventScroll:true});
+            });
+            control.id = `move-color-${index}-${direction}`;
+            control.setAttribute('aria-label', `Move color ${index + 1} ${direction}`); control.title = `Move color ${index + 1} ${direction}`;
+            controls.append(control);
+        }
+        return controls;
+    }
     function renderFillControls() {
         $('#text-color-mode').value = fillDraft.textColor ? 'custom' : 'auto';
         $('#text-color-custom').hidden = !fillDraft.textColor;
@@ -963,7 +1193,8 @@ document.addEventListener('DOMContentLoaded', () => {
         $('#fill-directions').hidden = !multi;
         document.querySelectorAll('[data-fill-direction]').forEach(control => control.setAttribute('aria-pressed', String(control.dataset.fillDirection === (fillDraft.direction || 'horizontal'))));
         $('#add-fill-color').hidden = !multi || fillDraft.colors.length >= 4;
-        $('#reverse-fill-colors').hidden = !multi;
+        $('#primary-color-row .color-move-controls')?.remove();
+        if (multi) $('#primary-color-row .opacity-row').before(colorMoveControls(0));
         if (multi) fillDraft.colors.slice(1).forEach((color, offset) => {
             const index = offset + 1, row = document.createElement('div'); row.className = 'fill-color-row';
             const label = document.createElement('label'); label.textContent = `Color ${index + 1}`;
@@ -991,7 +1222,7 @@ document.addEventListener('DOMContentLoaded', () => {
             picker.addEventListener('input', () => {
                 accept(picker.value.toUpperCase());
             });
-            row.append(label, picker, value);
+            row.append(label, picker, value, colorMoveControls(index));
             if (fillDraft.colors.length > 2) {
                 const remove = button('×', () => { if (!validColorDraft()) return; fillDraft.colors.splice(index, 1); fillDraft.opacities?.splice(index, 1); renderFillControls(); savePickedColor(selectedColor); $('#add-fill-color').focus({ preventScroll: true }); });
                 remove.setAttribute('aria-label', `Remove color ${index + 1}`); remove.title = `Remove color ${index + 1}`; row.append(remove);
@@ -1011,12 +1242,6 @@ document.addEventListener('DOMContentLoaded', () => {
         if (fillDraft.colors.length >= 4 || !validColorDraft()) return;
         fillDraft.colors.push('#808080'); fillDraft.opacities?.push(1); renderFillControls(); savePickedColor(selectedColor);
         $(`#fill-color-${fillDraft.colors.length - 1}`).focus({ preventScroll: true });
-    });
-    $('#reverse-fill-colors').addEventListener('click', () => {
-        if (fillDraft.style === 'solid' || !validColorDraft()) return;
-        fillDraft.colors.reverse();
-        fillDraft.opacities?.reverse();
-        chooseColor(fillDraft.colors[0]); renderFillControls(); savePickedColor(selectedColor);
     });
     function savePickedColor(color) {
         chooseColor(color);
@@ -1061,7 +1286,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.documentElement.style.setProperty('--surface-color', color);
         document.documentElement.style.setProperty('--surface-text', foregroundFor(color));
         blocks.forEach((block, index) => {
-            const card = list.querySelector(`.text-block[data-index="${index}"]`);
+            const card = document.querySelector(`[data-index="${index}"]`);
             if (card) card.style.color = blockForeground(block);
         });
     }

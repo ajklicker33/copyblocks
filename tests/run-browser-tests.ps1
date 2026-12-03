@@ -1,12 +1,16 @@
 param(
     [string]$BrowserPath,
     [switch]$ForceFailure,
+    [switch]$GenerateWakeVideo,
+    [switch]$CapturePinnedReview,
+    [switch]$CaptureColorMoveReview,
     [switch]$CaptureFillReview,
     [switch]$CapturePatternReview,
     [switch]$CapturePaletteReview,
     [switch]$CaptureOpacityReview,
     [switch]$CaptureTextColorReview,
     [switch]$CaptureGameBlockReview,
+    [switch]$CaptureGameTouchReview,
     [ValidateSet('before', 'after', 'final')][string]$CaptureWorkspaceReview
 )
 $ErrorActionPreference = 'Stop'
@@ -44,12 +48,14 @@ try {
         Start-Sleep -Milliseconds 100
     }
     $debugPort = (Get-Content -LiteralPath $portFile)[0]
-    $targets = Invoke-RestMethod "http://127.0.0.1:$debugPort/json/list"
+    Write-Output 'Connecting to isolated browser...'
+    $targets = Invoke-RestMethod "http://127.0.0.1:$debugPort/json/list" -TimeoutSec 10
     $target = $targets | Where-Object { $_.type -eq 'page' -and $_.url -eq $testUrl } | Select-Object -First 1
     if (!$target) { throw 'Test page debugging target was not found.' }
     $socket = New-Object System.Net.WebSockets.ClientWebSocket
     $null = $socket.ConnectAsync([uri]$target.webSocketDebuggerUrl, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
     $script:messageId = 0
+    Write-Output 'Browser connected.'
     function Invoke-PageCommand($method, $params) {
         $script:messageId++
         $id = $script:messageId
@@ -75,6 +81,21 @@ try {
             return $reply.result
         } finally { $cancel.Dispose() }
     }
+    if ($GenerateWakeVideo) {
+        Write-Output 'Generating local fallback video...'
+        $source = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'wake-video-source.js')
+        $null = Invoke-PageCommand 'Runtime.evaluate' @{expression="window.wakeRecording = null; ($source).then(value => window.wakeRecording = value).catch(error => window.wakeRecordingError = String(error)); 'started'"; returnByValue=$true}
+        $recordDeadline = [DateTime]::UtcNow.AddSeconds(10)
+        do {
+            Start-Sleep -Milliseconds 200
+            $recording = Invoke-PageCommand 'Runtime.evaluate' @{expression='window.wakeRecording'; returnByValue=$true}
+            if ([DateTime]::UtcNow -gt $recordDeadline) { throw 'Video recording timed out.' }
+        } until ($recording.result.value)
+        $assetDirectory = Join-Path $PSScriptRoot '../assets'
+        New-Item -ItemType Directory -Path $assetDirectory -Force | Out-Null
+        [IO.File]::WriteAllBytes((Join-Path $assetDirectory 'keep-awake.webm'), [Convert]::FromBase64String($recording.result.value))
+    }
+    $deadline = [DateTime]::UtcNow.AddSeconds(120)
     do {
         $evaluation = Invoke-PageCommand 'Runtime.evaluate' @{expression='JSON.stringify({status:document.querySelector("#results")?.dataset.status, html:document.documentElement.outerHTML, key:window.testKey, pointer:window.testPointer, motion:window.testMotion})'; returnByValue=$true}
         $state = $evaluation.result.value | ConvertFrom-Json
@@ -100,7 +121,9 @@ try {
         if ($state.pointer) {
             $p = $state.pointer
             if ($p.type -in @('mousePressed', 'mouseMoved', 'mouseReleased')) {
-                $null = Invoke-PageCommand 'Input.dispatchMouseEvent' @{type=$p.type; x=[double]$p.x; y=[double]$p.y; button='left'; buttons=$(if ($p.type -eq 'mouseReleased') { 0 } else { 1 }); clickCount=1}
+                $mouseButton = if ($p.button -eq 'middle') { 'middle' } else { 'left' }
+                $mouseButtons = if ($p.type -eq 'mouseReleased') { 0 } elseif ($mouseButton -eq 'middle') { 4 } else { 1 }
+                $null = Invoke-PageCommand 'Input.dispatchMouseEvent' @{type=$p.type; x=[double]$p.x; y=[double]$p.y; button=$mouseButton; buttons=$mouseButtons; clickCount=1; modifiers=[int]$p.modifiers}
             } elseif ($p.type -in @('touchStart', 'touchMove', 'touchEnd', 'touchCancel')) {
                 $points = @()
                 if ($p.type -in @('touchStart', 'touchMove')) { $points = @(@{x=[double]$p.x; y=[double]$p.y; id=1}) }
@@ -129,13 +152,14 @@ try {
     $actual = [IO.File]::ReadAllText($download)
     if ($actual -cne $expected) { throw 'Downloaded JSON differs from the entire collection, including filtered-out blocks.' }
     Write-Output 'PASS actual downloaded JSON matches all blocks, including filtered-out blocks'
-    if ($CaptureFillReview -or $CapturePatternReview -or $CapturePaletteReview -or $CaptureOpacityReview -or $CaptureTextColorReview -or $CaptureGameBlockReview) {
-        $reviewFile = if ($CaptureGameBlockReview) { 'game-block-visual.html' } elseif ($CaptureTextColorReview) { 'text-color-visual.html' } elseif ($CaptureOpacityReview) { 'opacity-visual.html' } elseif ($CapturePaletteReview) { 'palette-visual.html' } elseif ($CapturePatternReview) { 'pattern-visual.html' } else { 'fill-visual.html' }
-        $artifactFile = if ($CaptureGameBlockReview) { 'step37-game-block-review.png' } elseif ($CaptureTextColorReview) { 'step36-text-color-review.png' } elseif ($CaptureOpacityReview) { 'step35-opacity-review.png' } elseif ($CapturePaletteReview) { 'step34-palette-review.png' } elseif ($CapturePatternReview) { 'step33-pattern-review.png' } else { 'step32-fill-review.png' }
+    if ($CaptureColorMoveReview -or $CapturePinnedReview -or $CaptureFillReview -or $CapturePatternReview -or $CapturePaletteReview -or $CaptureOpacityReview -or $CaptureTextColorReview -or $CaptureGameBlockReview -or $CaptureGameTouchReview) {
+        $reviewFile = if ($CaptureColorMoveReview) { 'color-move-visual.html' } elseif ($CapturePinnedReview) { 'pinned-visual.html' } elseif ($CaptureGameBlockReview -or $CaptureGameTouchReview) { 'game-block-visual.html' } elseif ($CaptureTextColorReview) { 'text-color-visual.html' } elseif ($CaptureOpacityReview) { 'opacity-visual.html' } elseif ($CapturePaletteReview) { 'palette-visual.html' } elseif ($CapturePatternReview) { 'pattern-visual.html' } else { 'fill-visual.html' }
+        $artifactFile = if ($CaptureColorMoveReview) { 'step43-color-move-review.png' } elseif ($CapturePinnedReview) { 'step41-pinned-review.png' } elseif ($CaptureGameTouchReview) { 'step39-game-touch-review.png' } elseif ($CaptureGameBlockReview) { 'step37-game-block-review.png' } elseif ($CaptureTextColorReview) { 'step36-text-color-review.png' } elseif ($CaptureOpacityReview) { 'step35-opacity-review.png' } elseif ($CapturePaletteReview) { 'step34-palette-review.png' } elseif ($CapturePatternReview) { 'step33-pattern-review.png' } else { 'step32-fill-review.png' }
         $reviewPath = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot $reviewFile)).Path
         $null = Invoke-PageCommand 'Emulation.setDeviceMetricsOverride' @{width=1400; height=1400; deviceScaleFactor=1; mobile=$false}
         $reviewUrl = ([uri]$reviewPath).AbsoluteUri
-        if ($CapturePaletteReview -or $CaptureOpacityReview -or $CaptureTextColorReview -or $CaptureGameBlockReview) { $reviewUrl += '?isolatedReview=1' }
+        if ($CaptureColorMoveReview -or $CapturePinnedReview -or $CapturePaletteReview -or $CaptureOpacityReview -or $CaptureTextColorReview -or $CaptureGameBlockReview -or $CaptureGameTouchReview) { $reviewUrl += '?isolatedReview=1' }
+        if ($CaptureGameTouchReview) { $reviewUrl += '&touchReview=1' }
         $null = Invoke-PageCommand 'Page.navigate' @{url=$reviewUrl}
         $null = Invoke-PageCommand 'Runtime.evaluate' @{expression='new Promise(resolve => setTimeout(resolve, 1000))'; awaitPromise=$true}
         $metrics = Invoke-PageCommand 'Page.getLayoutMetrics' @{}

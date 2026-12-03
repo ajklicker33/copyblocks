@@ -2,13 +2,15 @@
 
 Implementation priorities, stable numbered steps, and validation history. See [README.md](README.md) for usage.
 
-## Next priority — text appearance and Connect Four block
+## Current implementation status
 
 **Steps 29–35 are complete and merged in PR #19** (2026-11-18), including integrated validation and whole-session cancellation. Step 33 retains the improved halftone; its dither change was reverted at user request. Opacity remains optional and isolated to background rendering and saved appearance metadata.
 
-Requested 2026-11-30: remove white text backplates, allow users to choose block text color, and turn Connect Four into a grid block toggled from the filter list. **Steps 36–37 are complete locally.** The game toggle is next to Priority and coexists with multiple selected tag filters and Priority. The first-grid-slot game placement supersedes the earlier above-the-grid placement. These changes are uncommitted; no additional implementation step is queued.
+**Steps 36–37 and the Connect Four icon alternate are merged in PR #20** (2026-11-30). The game toggle is next to Priority and coexists with multiple selected tag filters and Priority. The first-grid-slot game placement supersedes the earlier above-the-grid placement.
 
-Accepted: actual-size rendering, improved dithering/halftone defaults, a flat reverse-colors button between Color 1 and Color 2, and opacity for each color. Skip fine-tuning controls for pattern size/strength and gradient-stop placement. Extra presets/favorite palettes and Undo remain unselected ideas. Scope remains individual blocks; page/interface colors are unchanged.
+Requested 2026-12-01: inline two-click deletion, mobile/touch Connect Four controls, Keep awake as a visibility-controlled block, and a compact pinned-note section. **Steps 38–46 are complete locally; next sequence: 47 → 48 → 49.** The new steps cover handle removal, tag management, import merging and Connect Four threats. Step 40 supersedes the postponed Step 28 presentation. Pinned-note tiles are squares (equal width and height); an empty pinned section stays hidden except for a minimal dotted target during a note drag.
+
+Accepted: actual-size rendering, improved dithering/halftone defaults, a flat reverse-colors button between Color 1 and Color 2, and opacity for each color. Skip fine-tuning controls for pattern size/strength and gradient-stop placement. Extra presets/favorite palettes and note-edit Undo remain unselected ideas. Scope remains individual blocks; page/interface colors are unchanged. Connect Four's once-per-game Undo is implemented in Step 42. Step 43 replaces the single reverse-colors button with small up/down controls beside each color.
 
 Target experience: the saved blocks are the main workspace from first load. No permanent editor above them. A block's **Edit** button opens editing inside that same block, with separate title, body and tags text boxes saved together; color has its own immediate-save editor. A minimal banner leaves room for the grid; Columns, Priority, words/icons and appearance controls live inside the blocks section alongside tag filters. Creation starts from a compact **New block** action in that section.
 
@@ -16,6 +18,18 @@ Target experience: the saved blocks are the main workspace from first load. No p
 
 | Priority | Feature | Decision / next implementation |
 | --- | --- | --- |
+| P1 — complete | Inline delete confirmation | Step 38 implemented: Delete becomes Certain? in the same button; a second click deletes. Delete supports icon mode; Certain? always remains text. |
+| P1 — complete | Touch-friendly Connect Four | Step 39 implemented: numbered press feedback, release-to-drop taps, scroll/hold cancellation and larger mobile controls. |
+| P1 — complete | Keep awake block | Step 40 implemented: explicit Start/Stop, native wake lock with bundled video fallback; hiding stops activity. |
+| P1 — complete | Compact pinned notes | Step 41 implemented: square title-only tiles, exact-text previews, empty-section hiding and cross-section dragging. |
+| P1 — complete | Connect Four learning Undo | Step 42 implemented: one Undo per game, including after a loss, returning to the player's previous decision. |
+| P1 — complete | Per-color move controls | Step 43 implemented: replaced Reverse colors with tiny up/down buttons beside each color; top has only Down, bottom only Up. |
+| P1 — complete | Middle-click first detected link | Step 44 implemented: middle-click a normal or pinned note to open its first detected link in a new tab; preserve normal behavior when no link exists. |
+| P1 — complete | Drag from anywhere on notes | Step 45 implemented: drag normal blocks and pinned tiles from their non-interactive surface, without needing the handle; preserve copying, links, editing and touch scrolling. |
+| P1 — complete | Remove visible drag handles | Step 46: rely on surface dragging and retain unobtrusive access to existing keyboard reordering. |
+| P1 — next | Tag management pop-over | Step 47: rename, merge and remove tags through an in-page pop-over, without native JavaScript dialogs. |
+| P1 — planned | Merge backups | Step 48: append imported notes with duplicate preview while retaining the current collection. |
+| P1 — planned | Connect Four threats | Step 49: toggle highlights for all immediate CPU winning moves. |
 | P0 — complete | Text directly on fills; selectable text color | Step 36 implemented: no prose backplates, per-block Auto/Custom text color, reversible saves and backups. |
 | P0 — complete | Connect Four as a grid block | Step 37 implemented: game toggle next to Priority; multiple tag chips, Priority and remembered game visibility coexist. |
 | P0 — complete | In-block, component-level editing | Step 29 implemented: editing inside the selected block; combined title/body/tags save that closes editing, immediate color saves, protected draft transitions and on-demand creation. |
@@ -426,7 +440,7 @@ Optional variety proposal: a seeded “shifting board” mode announces a random
 
 ### Step 28 — Keep awake toggle
 
-**Status:** Postponed (2026-11-13), at user request. **Priority:** P2. Do not implement until explicitly resumed; retain the scope below for later.
+**Status:** Superseded by Step 40 (2026-12-01). Originally postponed 2026-11-13; the user has now requested a Keep awake block. Retain the capability/background notes below, but use Step 40 for implementation and visibility rules.
 
 Add one compact Keep awake toggle with word/icon presentation and a clear active state. Default off; start only on explicit activation, stop on toggle-off/page exit, and never change note or backup data. User request: an embedded video that is automatically muted and loops. Use a tiny bundled, original or freely licensed local video with `muted`, `loop` and `playsinline`; handle rejected playback without disrupting the app. No external video service, runtime download or proprietary dependency.
 
@@ -613,6 +627,180 @@ Tag selection now uses a set and AND matching across selected chips, including c
 Validation: **832 isolated browser assertions** and actual downloaded JSON verification passed. New coverage checks toggle placement/native activation, multiple tags + Priority + game together, independent chip removal, All isolation, zero matches, selected-chip visibility, draft caret preservation, game DOM identity, paused/resumed CPU work, visibility reload/failure, Clear All/import isolation, one-column sizing at 1200px/768px/320px, and keyboard note reorder with the game visible. Updated legacy single-tag, hidden-on-reload and DOM-index assumptions while retaining their feature coverage. Reviewed [combined-controls desktop/mobile screenshot](tests/artifacts/step37-game-block-review.png), reproducible with `tests/run-browser-tests.ps1 -CaptureGameBlockReview`. Physical device/OS interaction remains a manual check. No commit or push performed.
 
 Connect Four icon refinement (2026-11-30): the toolbar toggle now follows Use icons / Use words through the shared action renderer. Icon mode uses an SVG game board with twelve circular openings, retains the Connect Four accessible name/tooltip, and preserves pressed/expanded state. The right-aligned tooltip avoids spilling off the narrow toolbar. **836 isolated browser assertions** and actual downloaded JSON verification passed, including icon/word switching, preserved visibility and native Space/Enter activation. Changes remain local and uncommitted.
+
+### Step 38 — Inline two-click delete confirmation
+
+**Status:** Complete locally (2026-12-01). **Priority:** P1.
+
+Replace the JavaScript confirmation popup for deleting an individual note with an inline confirmation in that note's existing Delete button. The first activation changes its label to exactly **Certain?**; a second distinct activation deletes that same note. Retain the existing font, button position and practical hit area; avoid layout shifts. Delete follows Use icons / Use words, including the trash icon. Certain? always remains text with the existing font—no icon alternative for confirmation. Clear All and backup-replacement confirmation are outside this change.
+
+Arm at most one note at a time. Escape, focus leaving the action, an outside click, switching notes, or a collection/view rebuild disarms it and restores Delete. Hover alone never confirms. Mouse, touch, Enter and Space must each support two deliberate activations; key repeat must not trigger accidental deletion. Announce the armed state accessibly. If saving the deletion fails, keep the note, report the failure and require confirmation again for retry. Coordinate deletion of an edited note with existing draft/session handling.
+
+Acceptance: no native confirm popup for individual deletion; exact Certain? text and unchanged font in word/icon modes; keyboard/touch activation; cancellation/disarming; only the armed record removed after reorder/filter changes; persistence failure/retry; and unchanged Clear All/import behavior. Update regression checks and README.
+
+Implementation: the existing Delete button changes to Certain? without a native popup or font/geometry change. Delete retains its trash icon alternate; only Certain? is always text. Disarming restores the icon when icon mode is active. Only one record can be armed; blur, outside pointer/click, Escape and view rebuilds disarm it. Repeated keyboard keydown is prevented from confirming. Successful deletion persists the next note collection before mutating displayed data; failed writes retain the note and reset confirmation. Existing edited-note Cancel behavior, Clear All and import confirmations remain intact.
+
+Validation: **853 isolated browser assertions** and actual downloaded JSON verification passed. New checks cover first/second activation, no native popup, unchanged font/button bounds, Escape/blur/outside touch, view rebuilds, one armed record, native Enter/Space and key-repeat prevention, icon-mode text, persistence failure/retry, reload and 320px layout. Existing deletion, note-edit, QR, filtering, clipboard and backup tests now activate both confirmation steps. README updated. Changes remain local and uncommitted.
+
+### Step 39 — Improve Connect Four controls on mobile and touch
+
+**Status:** Complete locally (2026-12-01). **Priority:** P1. **Dependency:** Step 38.
+
+Improve the existing game card's touch controls while preserving desktop and keyboard play. Make the whole column a clear tap target, provide visible pressed/selected-column feedback, and make New game, difficulty and collapse controls comfortable at narrow widths. Do not rely on hover. Register one move per intentional tap; dragging to scroll, pointer cancellation, a held finger and repeated input during the CPU turn must not place extra pieces. Keep page scrolling and zoom usable outside intentional game gestures.
+
+At a 320px viewport, seven conventional 44px-wide targets plus card gutters may not fit. Evaluate a compact column-selection row or a select-column/Drop interaction if the direct column targets prove unreliable; review the resulting touch interaction before committing to extra controls. Keep selection and drop status understandable without color alone. Preserve saved moves/scores, CPU cancellation/resume, combined filters and game visibility. No new game rules or AI work.
+
+Acceptance: review on mobile-sized layouts and, when available, a physical touch device; exercise taps near column boundaries, scrolling across the board, touch cancellation, repeated taps, CPU turns and full columns. Check keyboard navigation/focus, desktop clicking, no horizontal overflow, game persistence and note-draft isolation. Record simulated versus physical-device validation accurately.
+
+Implementation: whole-column touch/pen targets show a numbered highlight and release-to-drop status. A short release in the same column places one piece; movement over 10px, holds over 600ms, cancellation, hiding and focus loss cancel the aim. A 400ms repeat guard and compatibility-click suppression prevent extra moves. Mobile New game, collapse, difficulty and score controls have at least 44px height. Scrolling and zoom remain available; mouse and keyboard play are preserved. Direct column controls remain without an additional Drop selector.
+
+Validation: **868 isolated browser assertions** and actual downloaded JSON verification passed. Browser-injected touch and keyboard input plus controlled pointer events cover taps, scrolling, holds, cancellation, boundary releases, repeated input, CPU turns, full columns, hiding, desktop clicks and 320px fit. Inspected the [mobile and desktop review](tests/artifacts/step39-game-touch-review.png), reproduced with `tests/run-browser-tests.ps1 -CaptureGameTouchReview`. Physical-device touch feel remains a manual check. Changes remain local and uncommitted.
+
+### Step 40 — Keep awake as an optional block
+
+**Status:** Complete locally (2026-12-01). **Priority:** P1. **Dependency:** Step 39. Supersedes Step 28's standalone-toggle presentation.
+
+Implement Keep awake as a utility block in the normal grid with a toolbar visibility control that coexists with tags, Priority and Connect Four. Keep it separate from note counts, filters, copying, reordering, deletion and backups. Default inactive; request wake behavior only from an explicit user activation. Show a clear Start/Stop control and actual status inside the block. Remembering visibility, if supported, must not silently start wake behavior on reload.
+
+**When the block is hidden, it does not function.** Hiding it must release any acquired screen wake lock, pause/reset fallback video, cancel pending acquisition/retry work and prevent late promise resolutions from reactivating it. Page hiding or exit also stops activity. Showing the block again makes the control available; require explicit Start to resume. Scrolling a visible block outside the viewport alone does not count as hiding it. A note-grid rebuild must preserve the block and must not duplicate locks or media.
+
+Retain Step 28's requested muted, looping, inline local video as a best-effort fallback, using only a bundled original or freely licensed asset. Prefer the native Screen Wake Lock API when supported; distinguish acquired lock, fallback playback, inactive, unsupported and failed states. Never claim that video playback guarantees wakefulness. Handle rejected playback, unavailable APIs and browser/context restrictions without disrupting notes. No network media or external service.
+
+Acceptance: verify explicit start/stop, hide while active, hide during a pending request, tab backgrounding, released/rejected locks, fallback playback failure, repeated visibility changes and reload. Prove that no lock/video/retry remains active while hidden. Verify coexistence with other controls, note-data isolation, narrow layout and accessible status. Include physical-device validation where available and document browser limitations.
+
+Implementation: the toolbar toggle reveals a separate utility block after Connect Four, preserved across note rebuilds. Visibility and activity default off on reload. Start requests a native screen wake lock, with an original bundled silent WebM fallback when unavailable/rejected. Stop, hide, page backgrounding and exit release the lock and pause/reset video. Generation checks release late acquisitions and prevent stale responses from reactivating hidden blocks; returning requires explicit Start. Browser release, failed playback and unsupported mechanisms have distinct status messages. No automatic retry or note-storage changes.
+
+Validation: **890 isolated browser assertions** and actual downloaded JSON verification passed. Added controlled wake-lock acquisition/rejection/release, overlapping requests, hide during pending lock/video, simulated backgrounding/page exit, real bundled-video playback, failed playback, unsupported state, reload, utility coexistence, note isolation and 320px checks. Existing note-only drag/order assertions exclude both utilities; wide tag-ranking coverage uses 1400px to accommodate the added toggle. Inspected [desktop](tests/artifacts/step40-wake-1200.png) and [mobile](tests/artifacts/step40-wake-320.png) layouts. OS sleep prevention and physical-device behavior remain manual checks; video fallback is explicitly best effort. Changes remain local and uncommitted.
+
+### Step 41 — Compact pinned-note section and cross-section dragging
+
+**Status:** Complete locally (2026-12-02). **Priority:** P1. **Dependency:** Step 40.
+
+Add a dense **Pinned notes** section between the CopyBlocks header and the blocks section, above its toolbar. Use the open page background without a surrounding panel or visible section heading. **Do not show the section, heading or reserved space when it contains no pinned notes.** During a note drag only, an empty section may reveal a minimal dotted drop line to show pinning is available; remove it immediately when the drag ends or is cancelled. Do not expand a large empty panel. Use equal-width/equal-height square tiles with small, consistent gaps; adapt column count to available width. Each tile displays only the note's title/name, with controlled wrapping or ellipsis that does not change tile geometry. Do not show its body, tags, fill controls, QR controls or usual action rows. Keep a full accessible title and preserve the underlying note's text, appearance, tags and code settings.
+
+Clicking a tile copies exactly the note body used by the normal Copy action. On pointer entry, immediately show a custom tooltip containing that exact text, preserving whitespace/newlines and treating it as plain text. It follows the cursor with an offset, stays within the viewport and never intercepts tile clicks or drag gestures. Hide it on exit, drag start or Escape. Long content must remain available without silently changing/truncating the copied payload; cap the preview to the viewport and provide an accessible full-text preview for keyboard/touch users. Keyboard focus shows an anchored equivalent; Enter/Space copies. Do not require hover to copy or access note actions on touch. Resolve touch preview versus drag gestures during the interaction review so a preview gesture does not also copy or pin a note.
+
+Support dragging a normal note into the top section to pin it, and a pinned tile into the bottom section to unpin it. Move the same note rather than creating a duplicate. Allow ordering within each section, show clear drop targets (including an empty pinned section during drag), suppress copying after a drag, and preserve scroll/focus. Provide keyboard and touch-accessible Pin/Unpin/Move alternatives without permanently expanding every title-only tile. An explicit pin/unpin action is also needed to seed the first pinned tile.
+
+Ordering/filter contract: apply the same selected-tag AND filter to both sections; note counts count each note once. Priority sorts matching notes within their section without changing manual order. Pinning is independent of tags/Priority, while manual reordering and cross-section dragging use custom unfiltered view to avoid ambiguous hidden positions; explicit Pin/Unpin remains available in filtered/Priority views. Game and Keep awake stay utility blocks in the lower grid and cannot be pinned. Do not leave a second full-size copy of a pinned note in the lower section.
+
+Persist pinned membership and per-section order in validated optional note metadata; legacy notes default unpinned. Include it in reload/import/export, preserve existing note order on migration, and handle failed pin/move saves without losing either representation. Clear All covers both note sections but not utility blocks. Opening a pinned note's editor must keep its draft/session and Cancel/Escape semantics intact; the compact tile remains the default presentation when editing ends.
+
+Acceptance: exact clipboard payloads; immediate pointer-following previews and viewport edges; long/Unicode/plain-text content; square geometry and density at 320px/768px/desktop; keyboard/touch alternatives; dragging both directions and within sections; no copy after drag; empty-section targets; persistence failure/retry; duplicate prevention; import/export/reload; counts/combined filters/Priority; and unaffected game/Keep awake state. Review desktop and touch interaction before finalizing the feature.
+
+Implementation: optional validated `pinned: true` metadata moves the same saved note into a compact square grid; the collection array retains order within each section. Empty sections reserve no space, with an overlay dotted target during a drag that does not shift the page. Tiles copy the exact body and show immediate plain-text pointer-following/focus previews. A small actions menu provides a scrollable full-text Preview, Edit and Unpin; mobile exposes the action and drag controls. Editing temporarily renders one full card in the normal grid and returns to the tile on completion/cancellation. Normal cards have Pin note with an icon alternate.
+
+Dragging supports both directions and ordering within sections, with persisted membership/order only on successful drops. Keyboard Space/Enter picks up/drops, arrows reorder, Alt+Up/Alt+Down switches sections, and Escape cancels. Explicit Pin/Unpin remains available with filters/Priority. Both sections share filters/counts, with independent Priority sorting; utility blocks stay in the lower grid, Connect Four first. Preview content uses text nodes, and pins survive reload and backup import/export.
+
+Validation: **918 isolated browser assertions** and actual downloaded JSON verification passed. Added exact/plain-text copying and previews, keyboard focus/Escape, full-text dialog, edit cancellation, square geometry at 320/768/1200px, filters/Priority/counts, minimal empty drop target, keyboard crossing/reordering/cancellation, storage failure, reload/backup round trip, malformed metadata and legacy imports. Native browser-protocol mouse dragging pins into an empty section; touch dragging unpins without copying. Existing scrolling, note editing, game and Keep awake checks remain passing. Inspected the [desktop/mobile preview](tests/artifacts/step41-pinned-review.png), reproduced with `tests/run-browser-tests.ps1 -CapturePinnedReview`. Physical touch feel and screen-reader announcements remain manual checks. Changes remain local and uncommitted.
+
+### Step 42 — Connect Four once-per-game learning Undo
+
+**Status:** Complete locally (2026-12-02). **Priority:** P1. Builds on Step 39's game controls.
+
+Add an **Undo** button inside Connect Four for learning through a second attempt. Allow exactly one successful Undo per game, including after a CPU win/game loss. Return to just before the player's most recent move: remove that move and the CPU response if one has occurred, then let the player choose again. If the CPU is still thinking, cancel its pending work and remove only the player's move; stale CPU results must not place a piece. Support the same return to a playable position after a player win or draw.
+
+Disable Undo before the first player move and after its one use; show whether it is available or used. New game restores the allowance. Persist the used state with the round so reload, collapse/show and difficulty changes cannot replenish it. Preserve the current round's difficulty, keyboard/touch usability and saved move history. Legacy rounds without the flag start with Undo available when a player move exists.
+
+Undoing a completed round must reverse only that round's recorded score contribution, clear its outcome/winning highlight, and allow the replayed result to be counted exactly once. Account for score resets without subtracting unrelated results or producing negative totals. Save the revised round, score bookkeeping and consumed allowance consistently; a failed save must leave the original state and allowance intact and report the failure. Note data, filters, Keep awake and backups remain unaffected.
+
+Acceptance: ordinary player/CPU move pairs, pending CPU cancellation, undo after loss/win/draw, first-move and full-board cases, repeat-click prevention, one-use persistence across reload/hide/show, New game reset, score correction and score-reset interaction, storage failure/retry, stale worker results, keyboard/touch controls and narrow layouts. This step adds a learning retry, not unlimited game history or note-edit Undo.
+
+Implementation: the game has an Undo button with an explicit used state. Undo removes the last human move and any CPU response, cancels stale CPU work, restores the human turn and persists `undoUsed` with the round. New game restores availability; visibility and difficulty changes do not. A per-round score marker identifies the result to reverse and is cleared by score reset. Undo saves the revised round, scores and allowance together before changing the live game; failed saves are retryable. Legacy rounds default to unused Undo and infer their recorded result only when the matching score is positive.
+
+Validation: **938 isolated browser assertions** and actual downloaded JSON verification passed. New checks cover pending CPU cancellation/stale results, first move, complete pairs, once-only use, visibility/difficulty/reload, New game, failed saves/retry, loss/win/full-board draw, score reversal, score reset, replay scoring, legacy rounds, native keyboard/touch input, narrow layout and unchanged notes. Inspected [desktop Undo after a loss](tests/artifacts/step42-undo-1200.png) and [mobile after Undo](tests/artifacts/step42-undo-320.png). Physical-device touch testing remains manual. Changes remain local and uncommitted.
+
+### Step 43 — Small up/down controls beside each color
+
+**Status:** Complete locally (2026-12-03). **Priority:** P1. Supersedes Step 34's single Reverse colors button.
+
+Replace the palette's Reverse colors button with very small up/down buttons beside each color. Up swaps that color with the preceding stop; Down swaps it with the following stop. The top color has only Down, the bottom only Up, and middle colors have both. A single color needs neither. Move the color and its opacity together, retaining the gradient's orientation and fill style. Keep the controls compact with accessible names, keyboard access and usable touch targets, without adding tall label rows. Preserve immediate saves, new-note drafts and whole-session Cancel/Escape behavior.
+
+Acceptance: two-, three- and four-color palettes; correct end/middle controls; color/opacity pairing; focus after moving; storage failures; reload/export; Cancel/Escape restoration; and narrow layouts. Remove the obsolete Reverse colors control and update its tests and documentation during implementation.
+
+Implementation: each multi-color row now has small adjacent move controls. Top has Down only, bottom Up only, and middle rows both; Solid has none. A move swaps neighboring color/opacity pairs, updates the primary color when needed, and keeps focus with the moved color. Existing immediate saves, retryable failed-save drafts, creation drafts and whole-session Cancel/Escape behavior remain intact. The full-width Reverse colors button is removed.
+
+Validation: **939 isolated browser assertions** and actual downloaded JSON verification passed. Updated palette tests cover two through four stops, end/middle controls, repeated adjacent moves, native Enter/Space and focus, all orientations, opacity pairing, invalid HEX, failed saves/recovery, reload/import, new-note drafts, narrow layouts and session cancellation. Inspected the [desktop/mobile four-color editor](tests/artifacts/step43-color-move-review.png), reproduced with `tests/run-browser-tests.ps1 -CaptureColorMoveReview`. Physical touchscreen usability remains a manual check. Changes remain local and uncommitted.
+
+### Step 44 — Middle-click notes to open their first link
+
+**Status:** Complete locally (2026-12-03). **Priority:** P1. Follows Step 43.
+
+Middle-clicking a normal note block or pinned tile opens its first detected link in a new tab. Reuse the existing link detector and its first-appearance order so the destination matches the note's detected links. When no link is detected, leave normal middle-click behavior unchanged; do not force a new copy action or suppress the browser's default behavior. Left-click copy and existing keyboard/touch interactions remain unchanged.
+
+Handle one middle-button activation per gesture without also copying the note. Preserve native middle-click behavior on actual links (open that link, not the note's first link), and exclude buttons, menus, editor fields, code overlays and drag handles from the block-level shortcut. Do not trigger navigation after a drag or on utility blocks. Use the same supported URL schemes as the existing detector and open without granting the new page access to the opener.
+
+Acceptance: normal and pinned notes; zero, one and multiple detected links; first-appearance order; exact destination and one new tab per activation; no accidental copying; unchanged no-link behavior; native links and nested controls; edit/drag isolation; and unchanged left-click, keyboard and touch behavior.
+
+Implementation: a middle-button press/release on the same normal card or pinned tile opens the existing detector's first normalized HTTP(S) URL with `_blank` and `noopener,noreferrer`. Movement over 8px, pointer cancellation, Escape, focus loss, editing and active reordering cancel or exclude the gesture. Actual links, nested controls and code overlays retain their own behavior. Only linked note surfaces suppress middle-button autoscroll; no-link notes remain untouched. The shortcut does not invoke copy.
+
+Validation: **964 isolated browser assertions** and actual downloaded JSON verification passed. Added first-link selection/normalization, pinned and normal activation, no-link default behavior, nested controls/actual links, code overlays, editors, movement/cancellation/cross-card release, drag isolation and unchanged primary-click copying. Browser-protocol middle-clicks trigger exactly one navigation request for each note type; `window.open` is intercepted to check destination, target and opener isolation without navigating externally. Browser tab-opening policy remains a manual integration check. Changes remain local and uncommitted.
+
+### Step 45 — Drag notes from anywhere on their surface
+
+**Status:** Complete locally (2026-12-03). **Priority:** P1. Extends Steps 16 and 41 beyond handle-only pointer dragging.
+
+Allow dragging a normal block or pinned tile from anywhere on its non-interactive surface, including its title, body and empty space. Support reordering within either section and moving between pinned and normal sections. Users should not need to target the drag handle. Keep a keyboard-accessible reorder control or equivalent so keyboard users retain section switching, placement and cancellation.
+
+Distinguish a click from a drag with a movement threshold: a normal click still copies the exact body, while a completed or cancelled drag must not copy or open a link. Preserve Step 44's middle-click behavior; only the primary pointer gesture starts dragging. Buttons, actual links, tag chips, menus, editor fields, code overlays and other interactive controls retain their own actions. Do not start surface dragging while editing or while the existing filter/Priority restrictions apply. Utility blocks remain excluded.
+
+Preserve text selection and normal touch scrolling. Review gesture arbitration before finalizing: use a deliberate touch pickup gesture if immediate dragging would hijack scrolling, without requiring the handle. Keep the instant pinned-note preview on hover and hide it when dragging starts. Retain dotted destination previews, the minimal empty pinned target, edge scrolling, Escape/pointer cancellation, scroll/focus restoration and save-before-commit behavior.
+
+Acceptance: pointer pickup from title/body/empty space on normal and pinned notes; short clicks versus deliberate drags; cross-section and within-section moves; no copy/navigation after completion or cancellation; nested controls and middle-click isolation; text selection; touch scrolling/pickup/cancellation; keyboard alternatives; filtered/editing restrictions; storage failure/retry; and unchanged utility state. Record browser-driven versus physical-touch validation separately.
+
+Implementation: normal note titles, body text and blank surfaces, plus pinned tiles, can initiate primary-pointer reordering. Mouse/pen movement over 8px picks up the note; short clicks still copy. Shift-drag retains native text selection without copying. Touch holds for 400ms pick up, while movement before the hold remains normal scrolling. Interactive controls, editing, active filters and Priority are excluded. Surface drags reuse existing section placement, edge scrolling, persistence and cancellation; follow-up clicks after drop/cancellation are suppressed without swallowing the next deliberate pointer interaction. Reorder handles retain pointer and keyboard alternatives.
+
+Validation: **987 isolated browser assertions** and actual downloaded JSON verification passed. Native browser input covers title/body/blank-space pickup, short-click copying, completed and cancelled drops, Shift text selection, filtered/Priority/editor restrictions, actual touch scrolling, held touch pickup/movement/cancellation/drop, both directions between sections, preview dismissal and failed-save restoration. Existing middle-click, utility, keyboard reorder, scroll restoration and backup tests remain passing. The expanded suite now has a 120-second execution timeout; individual debugging requests remain bounded. Physical-device touch feel and platform long-press behavior remain manual checks. Changes remain local and uncommitted.
+
+## Feature review decisions — 2026-12-03
+
+Accepted: remove visible note drag handles, manage tags through an in-page pop-over, merge imported backups, and add a Connect Four Threats toggle. Step 46 is complete locally. Remaining execution order: **47 → 48 → 49**; these remain planned.
+
+Deletion Undo and quick search are not priorities; current filters are sufficient for now. Pinned-note sizing controls are declined: pinned tiles should always remain compact. Additional keyboard navigation/shortcut features are not wanted. Template placeholders remain an idea for discussion, not an approved implementation step. The previously suggested pinned-note right-click menu is also unselected.
+
+### Step 46 — Remove visible note drag handles
+
+**Status:** Complete locally (2026-12-03). **Priority:** P1. Follows Step 45.
+
+Remove the visible Reorder handle/bar from normal notes and the small drag handle from pinned tiles, since surface dragging already supports pickup. Preserve mouse movement thresholds, touch hold versus scrolling, Shift text selection, click-to-copy, middle-click links, cross-section moves, previews, cancellation and persistence behavior. Update instructions so users are not directed to a removed handle.
+
+Refactor pointer capture and drag state so they no longer depend on a visible handle. Preserve existing keyboard accessibility through an unobtrusive focusable equivalent or existing actions menu; this is compatibility for existing reordering, not the declined new keyboard-navigation feature. Keep Pin/Unpin available for explicit section changes. Do not add another permanently visible replacement handle.
+
+Acceptance: no drag handles in either section; surface drag in both directions and within sections; touch scrolling/hold; no accidental copy or link activation; focus/cancellation; existing keyboard reorder accessibility; filter/edit restrictions; storage failure; and reduced vertical space on normal notes.
+
+Implementation: visible normal-note bars and pinned-tile drag handles are removed. A compact Reorder control is clipped out of the normal layout and appears only when focused for keyboard access. Pointer capture and movement/cancellation listeners now belong to the card; surface drags work without a reorder control in the DOM. Pointer drops return focus to the card, while keyboard moves return to the focused control. Surface dragging, compact pinned tiles and existing Pin/Unpin actions remain intact.
+
+Validation: **990 browser assertions** and the actual downloaded JSON comparison passed in an isolated headless Chrome profile. The PowerShell runner stalled, so the same browser suite and native-input requests were driven through a direct local debugging connection. Added hidden-control, keyboard-focus visibility and surface-drag-without-control checks; existing mouse/touch, cross-section, cancellation, storage, game and backup checks passed. Inspected the [desktop/mobile layout without handles](tests/artifacts/step46-no-handles.png). Physical touchscreen testing remains manual. Changes remain local and uncommitted.
+
+### Step 47 — Tag management pop-over
+
+**Status:** Planned (2026-12-03). **Priority:** P1. Execution order: after Step 46.
+
+Add a compact Manage tags action that opens an in-page pop-over, using the site's own controls rather than JavaScript prompt/confirm dialogs. List existing tags with note counts and allow renaming, merging into another tag, and removing a tag from all notes. Removal affects tag metadata only, never note text or the notes themselves. Reuse existing normalization and case-insensitive deduplication; a rename to an existing tag offers a clear merge preview.
+
+Preview affected-note counts and confirm destructive/bulk operations inside the pop-over. Persist the complete change before updating the collection; failed saves retain data and the proposed action for retry. Update both pinned and normal notes, selected filter chips and global counts consistently. Warn within the pop-over when a priority-tag change will affect Priority ordering. Resolve active note edits through existing draft protection rather than overwriting unsaved tags. Support Escape, outside dismissal, focus return and narrow layouts.
+
+Acceptance: rename/merge/remove, casing and duplicate handling, empty/invalid names, selected filters, pinned notes, priority tags, active drafts, failed-save retry, reload/export and keyboard/touch pop-over use. No native JavaScript dialogs for tag-management interactions.
+
+### Step 48 — Merge notes from backups
+
+**Status:** Planned (2026-12-03). **Priority:** P1. Execution order: after Step 47.
+
+Extend the existing backup preview with an explicit Merge option alongside Replace. Merge retains the current collection and appends imported notes in their saved order within their respective normal/pinned sections. Validate the entire backup first, including optional appearance, pin and code settings; malformed input must not partially change the collection.
+
+Show counts of incoming notes and exact duplicates before committing. Default to skipping exact duplicates after normalization, comparing all persisted note fields; notes with the same title but different text, tags, appearance or pin settings remain distinct. Offer an explicit option to include exact duplicates when desired. Do not overwrite existing notes by title or infer record identity from similar content. Preview the final added/skipped counts and preserve current notes' ordering. Keep utility/game state and interface preferences outside the import. Use existing draft protection and save the merged collection atomically; failure leaves the original collection and preview available for retry.
+
+Acceptance: legacy/current backups, duplicate detection within the incoming file and against existing notes, same-title differences, both sections and their order, full metadata, active filters/drafts, rejected data, failed saves/retry, repeated imports, reload and export.
+
+### Step 49 — Connect Four Threats toggle
+
+**Status:** Planned (2026-12-03). **Priority:** P1. Execution order: after Step 48.
+
+Add a **Threats** button inside Connect Four that toggles highlights for the opponent's immediate winning moves. In the current human-versus-CPU game, show every legal column where the CPU could win with one additional piece. Evaluate gravity and full-column restrictions using the game engine; do not treat a multi-turn opportunity as an immediate threat. Highlight the landing cell or column with a distinct marker and accessible description, not color alone. If multiple winning moves exist, show all of them; if none exist, show no threat highlight.
+
+Default off. Recompute after each move and Undo; clear highlights when toggled off or the round ends. Preserve the existing final winning-line highlight. Toggling must not place pieces, change difficulty, consume Undo or affect scores. Keep the control compact, touch-friendly and usable in icon/word presentation, with a clear pressed state. This is threat visibility only, not automatic move selection or a broader analysis panel.
+
+Acceptance: horizontal, vertical and diagonal threats; simultaneous threats; full columns and gravity; no-threat positions; updates after CPU/human moves and Undo; finished rounds; toggle state; accessible descriptions; narrow layouts; and unchanged moves, scores and CPU behavior.
 
 ## Verification
 

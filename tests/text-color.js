@@ -10,7 +10,7 @@ async function testTextColor() {
     mode('custom'); input('#text-color-hex','aB1234');
     check(stored()[0].textColor === '#AB1234' && q('#text-color-picker').value === '#ab1234', 'foreground: custom HEX normalizes synchronizes and saves');
     check(['.block-title','.text-content','.block-links a'].every(s=>w.getComputedStyle(q(s)).color==='rgb(171, 18, 52)'), 'foreground: title body and links share custom color');
-    const before = JSON.stringify(stored()); input('#text-color-hex','#12'); tap('#reverse-fill-colors');
+    const before = JSON.stringify(stored()); input('#text-color-hex','#12');
     check(JSON.stringify(stored())===before && q('#text-color-hex').getAttribute('aria-invalid')==='true', 'foreground: incomplete HEX retains saved data');
     tap('[data-component="text"]'); tap('#draft-save');
     check(q('[data-component="color"]').getAttribute('aria-pressed')==='true', 'foreground: invalid HEX cannot save and switch');
@@ -36,7 +36,7 @@ async function testTextColor() {
         await importJSON(JSON.stringify([{...note,textColor:'#103050',fill:{style,direction,colors:['#FFFFFF','#BBCCDD','#AABBCC'],opacities:[.2,1,.6]}}]));
         check(['.block-title','.text-content','.block-links'].every(s=>w.getComputedStyle(q(s)).backgroundColor==='rgba(0, 0, 0, 0)'), `foreground: ${style} ${direction} has no prose backplates`);
     }
-    edit(); tap('#reverse-fill-colors'); tap('.is-editing .note-color-value');
+    edit(); tap('#move-color-0-down'); tap('.is-editing .note-color-value');
     check(stored()[0].textColor==='#103050', 'foreground: fill reversal and color reuse preserve text choice');
     for (const width of [1200,768,320]) {
         frame.style.width=width+'px'; await new Promise(r=>setTimeout(r,60));

@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>Pinned notes review</title>
+<style>body{font:16px Arial;background:#ddd;margin:20px}main{display:flex;gap:20px;align-items:start}iframe{height:1200px;border:1px solid #999}h1{font-size:22px}</style>
+<h1>Pinned notes — desktop and touch layout</h1><p>Square title-only tiles above the utility blocks and regular notes. Exact-text hover preview shown on desktop.</p><main></main>
+<script>
+if(new URLSearchParams(location.search).get('isolatedReview')!=='1')throw Error('Use isolated runner -CapturePinnedReview');
+localStorage.clear();
+localStorage.setItem('textBlocks',JSON.stringify([
+{title:'Greeting',text:'Hello!\nThanks for reaching out.\n\nHow can I help?',tags:['work'],pinned:true,color:'#DEEEDB'},
+{title:'A longer title that should remain inside one square',text:'Exact text copied on click. <This stays plain text.>',tags:['work'],pinned:true,color:'#DCE8FA'},
+{title:'Reply',text:'Thank you — I will follow up shortly.',tags:['work'],pinned:true,color:'#F3E2D3'},
+{title:'Project details',text:'Regular notes keep their full text, tags, colors and editing controls.',tags:['work'],color:'#E4EAF4'}
+]));
+localStorage.setItem('preferredColumns','2');
+for(const width of [850,320]) {
+ const frame=document.createElement('iframe');frame.style.width=width+'px';frame.src='../index.html';frame.title=width+'px pinned notes';
+ frame.onload=()=>{const d=frame.contentDocument;if(d.querySelector('#connect-four').hidden)d.querySelector('#connect-four-toggle').click();d.querySelector('#keep-awake-toggle').click();if(width===850){setInterval(()=>{const b=d.querySelector('.pinned-copy'),r=b.getBoundingClientRect();b.dispatchEvent(new frame.contentWindow.PointerEvent('pointerenter',{pointerType:'mouse',clientX:r.right-10,clientY:r.bottom-10}));},200);}};
+ document.querySelector('main').append(frame);
+}
+</script>

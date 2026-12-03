@@ -1,0 +1,86 @@
+'use strict';
+async function testSurfaceDrag() {
+    const q=s=>d.querySelector(s),tick=()=>new Promise(r=>setTimeout(r,60));
+    const fixtures=[{title:'Surface first',text:'Selectable body with https://example.com/first',tags:['work']},{title:'Surface second',text:'Another body',tags:['work']}];
+    frame.style.position='fixed';frame.style.inset='0';frame.style.width='1000px';frame.style.height='900px';
+    let copies=0,opens=0;
+    async function setup(data=fixtures) {
+        await importJSON(JSON.stringify(data));setDensity(2);await tick();
+        Object.defineProperty(w.navigator,'clipboard',{configurable:true,value:{writeText:async()=>copies++}});
+        w.open=()=>{opens++;return null;};
+    }
+    const card=title=>[...d.querySelectorAll('.text-block,.pinned-note')].find(c=>c.textContent.includes(title));
+    const center=element=>{const r=element.getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2};};
+    const pointer=async(type,p,extra={})=>{
+        const r=frame.getBoundingClientRect();window.testPointer={type,x:r.left+frame.clientLeft+p.x,y:r.top+frame.clientTop+p.y,...extra};
+        await until(()=>window.testPointer===null,'surface '+type);
+    };
+    await setup();
+    check(!q('.drag-handle') && [...d.querySelectorAll('.reorder-control')].every(b=>b.getBoundingClientRect().width<=1), 'reorder controls: no visible normal drag handles');
+    const keyboardControl=q('.reorder-control');keyboardControl.focus();
+    check(keyboardControl.getBoundingClientRect().width>20,'reorder controls: keyboard focus reveals accessible action');keyboardControl.blur();
+    let p=center(card('Surface first').querySelector('.block-title'));
+    await pointer('mousePressed',p);await pointer('mouseReleased',p);await tick();
+    check(copies===1 && !q('.dragging'),'surface: short mouse click still copies');
+    for(const surface of ['.block-title','.text-content','space']) {
+        await setup();const first=card('Surface first');first.querySelector('.reorder-control').remove();first.scrollIntoView({block:'center'});
+        const r=first.getBoundingClientRect();p=surface==='space'?{x:r.left+3,y:r.top+50}:center(first.querySelector(surface));
+        const before=copies;
+        await pointer('mousePressed',p);await pointer('mouseMoved',{x:p.x+12,y:p.y});
+        check(q('.dragging') && q('.drop-placeholder'),`surface: mouse can pick up ${surface}`);
+        const other=card('Surface second').getBoundingClientRect();await pointer('mouseMoved',{x:other.right-15,y:other.top+70});
+        const hole=center(q('.drop-placeholder'));await pointer('mouseReleased',hole);await tick();
+        check(stored()[1].title==='Surface first' && copies===before && opens===0,`surface: ${surface} drop reorders without copying or opening`);
+    }
+    await setup();p=center(card('Surface first').querySelector('.block-title'));
+    await pointer('mousePressed',p);await pointer('mouseMoved',{x:p.x+12,y:p.y});
+    window.testKey='Escape';await until(()=>window.testKey===null,'surface Escape');await pointer('mouseReleased',p);
+    check(stored()[0].title==='Surface first' && !q('.dragging'),'surface: Escape cancels without saving');
+    const copiesAfterCancel=copies;
+    q('.text-block').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));await tick();
+    check(copies===copiesAfterCancel,'surface: cancelled drag suppresses follow-up click');
+    await setup();
+    p=center(q('.text-content'));const beforeSelection=copies;
+    await pointer('mousePressed',{x:p.x-60,y:p.y},{modifiers:8});await pointer('mouseMoved',{x:p.x+60,y:p.y},{modifiers:8});await pointer('mouseReleased',{x:p.x+60,y:p.y},{modifiers:8});
+    check(!q('.dragging') && w.getSelection().toString().length>0 && copies===beforeSelection,'surface: Shift drag selects text without moving or copying');w.getSelection().removeAllRanges();
+    filterBy('work');p=center(q('.block-title'));await pointer('mousePressed',p);await pointer('mouseMoved',{x:p.x+15,y:p.y});
+    check(!q('.dragging'),'surface: filtered view prevents surface dragging');await pointer('mouseReleased',p);filterBy('');
+    q('#priority-toggle').click();p=center(q('.block-title'));await pointer('mousePressed',p);await pointer('mouseMoved',{x:p.x+15,y:p.y});
+    check(!q('.dragging'),'surface: Priority prevents surface dragging');await pointer('mouseReleased',p);q('#priority-toggle').click();
+    await setup();q('[data-label="Edit"]').click();
+    p=center(q('#new-text'));await pointer('mousePressed',p);await pointer('mouseMoved',{x:p.x+15,y:p.y});await pointer('mouseReleased',p);
+    check(!q('.dragging') && q('.is-editing'),'surface: editor remains interactive');q('#cancel-edit').click();
+    await setup();frame.style.width='320px';await tick();
+    q('.block-title').scrollIntoView({block:'center'});p=center(q('.block-title'));
+    const scrollBeforeSwipe=w.scrollY;
+    await pointer('touchStart',p);await pointer('touchMove',{x:p.x,y:p.y-70});await pointer('touchEnd',p);
+    check(!q('.dragging') && stored()[0].title==='Surface first','surface: immediate touch swipe does not reorder');
+    await tick();check(w.scrollY>scrollBeforeSwipe,'surface: immediate touch swipe scrolls the page');
+    q('.block-title').scrollIntoView({block:'center'});p=center(q('.block-title'));
+    const beforeTouch=copies;await pointer('touchStart',p);await new Promise(r=>setTimeout(r,450));
+    check(q('.dragging'),'surface: touch hold picks up from title');
+    await pointer('touchMove',{x:p.x+20,y:p.y+25});
+    check(q('.dragging'),'surface: touch movement after hold keeps drag active');
+    await pointer('touchCancel',p);await tick();
+    check(!q('.dragging') && copies===beforeTouch && stored()[0].title==='Surface first','surface: touch cancellation restores note without copying');
+    q('.block-title').scrollIntoView({block:'center'});p=center(q('.block-title'));await pointer('touchStart',p);await new Promise(r=>setTimeout(r,450));w.scrollTo(0,0);
+    let pinTarget=q('#pinned-section').getBoundingClientRect();await pointer('touchMove',{x:pinTarget.left+20,y:pinTarget.top+7});await pointer('touchMove',center(q('.drop-placeholder')));await pointer('touchEnd',p);
+    check(stored().some(b=>b.pinned) && copies===beforeTouch,'surface: held touch drag commits pinning without copying');
+    frame.style.width='1000px';await setup([{...fixtures[0],pinned:true},fixtures[1]]);
+    check(q('.pinned-note .reorder-control').getBoundingClientRect().width<=1,'reorder controls: pinned handle hidden without hover dependency');
+    q('.pinned-note .reorder-control').remove();
+    p=center(q('.pinned-copy'));await pointer('mousePressed',p);await pointer('mouseMoved',{x:p.x+12,y:p.y});
+    check(q('.pinned-note.dragging') && q('#pinned-tooltip').hidden,'surface: pinned tile pickup hides hover preview');
+    const other=q('.text-block').getBoundingClientRect();await pointer('mouseMoved',{x:other.left+20,y:other.top+25});await pointer('mouseReleased',center(q('.drop-placeholder')));
+    check(stored().every(b=>!b.pinned) && q('#pinned-section').hidden,'surface: pinned surface drags into normal section');
+    await setup();p=center(q('.block-title'));await pointer('mousePressed',p);await pointer('mouseMoved',{x:p.x+12,y:p.y});w.scrollTo(0,0);
+    const target=q('#pinned-section').getBoundingClientRect();await pointer('mouseMoved',{x:target.left+20,y:target.top+7});await pointer('mouseReleased',center(q('.drop-placeholder')));
+    check(stored().some(b=>b.pinned) && q('.pinned-note'),'surface: normal surface drags into empty pinned section');
+    await setup();p=center(q('.block-title'));await pointer('mousePressed',p);await pointer('mouseMoved',{x:p.x+12,y:p.y});
+    const last=card('Surface second').getBoundingClientRect();await pointer('mouseMoved',{x:last.right-15,y:last.top+70});
+    const beforeFailure=w.localStorage.getItem('textBlocks'),nativeSet=w.Storage.prototype.setItem;
+    w.Storage.prototype.setItem=function(key,value){if(key==='textBlocks')throw Error('quota');return nativeSet.call(this,key,value);};
+    await pointer('mouseReleased',center(q('.drop-placeholder')));w.Storage.prototype.setItem=nativeSet;
+    check(w.localStorage.getItem('textBlocks')===beforeFailure && !q('.dragging') && q('.block-title').textContent==='Surface first','surface: failed drop save restores original order');
+    await setup();frame.style.position='';frame.style.inset='';frame.style.width='1200px';await reload();
+}

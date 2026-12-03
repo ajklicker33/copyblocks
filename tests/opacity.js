@@ -10,7 +10,7 @@ async function testOpacity() {
         check((stored()[0].colorOpacity ?? 1) === value / 100 && w.getComputedStyle(q('.is-editing')).opacity === '1', `opacity: Solid ${value}% saves without fading the card`);
     }
     input('#color-opacity-value-0', 37);
-    const saved = JSON.stringify(stored()); input('#color-opacity-value-0', ''); tap('#reverse-fill-colors');
+    const saved = JSON.stringify(stored()); input('#color-opacity-value-0', '');
     check(JSON.stringify(stored()) === saved && !q('#color-opacity-value-0').checkValidity(), 'opacity: empty numeric value cannot save');
     input('#color-opacity-0', 25);
     check(stored()[0].colorOpacity === .25 && q('#color-opacity-value-0').value === '25', 'opacity: slider repairs invalid numeric draft');
@@ -34,9 +34,9 @@ async function testOpacity() {
     for (const count of [2, 3, 4]) {
         const fill = { style: 'dots', colors: ['#FF0000', '#0000FF', '#00FF00', '#FFFFFF'].slice(0, count), opacities: [0, .5, 1, .25].slice(0, count) };
         await importJSON(JSON.stringify([{ ...sample, fill }])); tap('[data-label="Edit"]'); tap('[data-component="color"]');
-        tap('#reverse-fill-colors');
-        check(stored()[0].fill.opacities.join() === [...fill.opacities].reverse().join(), `opacity: reversal carries ${count} alpha values`);
-        tap('#reverse-fill-colors'); check(stored()[0].fill.opacities.join() === fill.opacities.join(), `opacity: swap twice restores ${count} stops`);
+        tap('#move-color-0-down');
+        check(stored()[0].fill.opacities.join() === [fill.opacities[1],fill.opacities[0],...fill.opacities.slice(2)].join(), `opacity: adjacent movement carries ${count} alpha values`);
+        tap('#move-color-1-up'); check(stored()[0].fill.opacities.join() === fill.opacities.join(), `opacity: down then up restores ${count} stops`);
         tap('#done-edit'); await reload();
         check(stored()[0].fill.opacities.join() === fill.opacities.join(), `opacity: ${count} stops survive reload`);
     }
